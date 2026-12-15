@@ -131,42 +131,6 @@ The heart and **Like IPA365?** sit together in the centre without a surrounding 
 
 Occasionally a little IPA constellation, butterfly or golden heart appears above the button. Each tap has a 1-in-12 chance when the 10-second surprise cooldown has elapsed. Personal totals of 50, 100 and each further 100 bring a milestone thank-you, replacing any current surprise. Only one surprise appears at a time, for about two seconds. Effects are silent, leave navigation usable and have static equivalents for reduced-motion settings. **Every tap still adds exactly one heart**; effects do not award extra hearts or quiz stars. Reloads and syncing earlier hearts do not trigger surprises.
 
-Personal contributions are saved in the browser. With the Cloudflare counter connected, rapid taps are saved in batches and retried without double-counting. Pending hearts survive a reload and sync when the service is reachable. Clearing browser storage resets the device's identity and personal count; it does not erase the community total. When storage is unavailable, hearts are kept for the current visit.
-
-The shared counter uses one free Cloudflare account owned by the site maintainer. Visitors need no accounts. The app stays on GitHub Pages; only the counter API and database run on Cloudflare. The counter is connected in the local preview and the GitHub Pages build uses its public URL from the repository's Actions variable. [Setup and maintenance](backend/likes/README.md). Technical connection messages are not shown in the widget; personal hearts continue to be saved locally.
-
-### Heart locations in Google Analytics
-
-The published app sends one **`heart_click`** event per heart tap to the existing
-GA4 web stream **`G-J1RX1HY0G9`**. Google Analytics supplies its normal approximate
-country/city dimensions; the app does not send the Cloudflare browser ID,
-personal heart totals, names or manually collected location data. The new heart
-event is disabled in development and on hosts other than `congzhang365.github.io`.
-The existing Google tag and its settings are unchanged.
-
-To save a geographic report in Google Analytics:
-
-1. Open **Explore → Blank** and name it **IPA365 hearts by location**.
-2. Import dimensions **Country**, **City** (sometimes labelled **Town/City**),
-   **Event name** and **Hostname**; import metrics **Event count** and **Total users**.
-3. Put **Country** and **City** in Rows, and both metrics in Values.
-4. Add filters: **Event name exactly matches `heart_click`** and
-   **Hostname exactly matches `congzhang365.github.io`**.
-5. Choose the date range. The exploration is saved in your Analytics account.
-
-Use **Realtime → Event count by Event name** to check new `heart_click` events.
-Processed reports can take 24–48 hours to populate. Event count measures taps;
-Total users measures Analytics users who triggered the filtered event, not
-verified individual people. City can be approximate or unavailable.
-
-Only future taps are measured; syncing, retries, reloads and previous hearts do
-not send events. Analytics blocking or collection settings can make GA4 counts
-differ from the shared total. Cloudflare remains the source for the saved heart
-counter, and missing Analytics never prevents saving or animating a heart.
-
-References: [Google tag events](https://developers.google.com/analytics/devguides/collection/ga4/events),
-[geographic dimensions](https://support.google.com/analytics/table/13948007?hl=en).
-
 ## Local development
 
 Use Node.js 20 or later. For a fresh checkout, run the following commands in the project folder.
@@ -209,7 +173,7 @@ Interactive chart layout adapted from the [International Phonetic Association's 
 
 Some pronunciation tips are adapted from [Newcastle University's IPA Online](https://teaching.ncl.ac.uk/ipa/) resources, developed by Ghada Khattab and Gerry Docherty, and used under a CC BY-NC licence.
 
-Corrected and additional production cues are supplied by IPA365; the original attribution is retained for adapted material.
+Corrected and additional production cues are supplied by Cong Zhang; the original attribution is retained for adapted material.
 
 The local review links each example to a dictionary entry, sound table or background reference. IPA365 supplies broad transcriptions and short glosses. Sources include [Cambridge Dictionary](https://dictionary.cambridge.org/), [CNRTL](https://www.cnrtl.fr/), [English Speech Services](https://www.englishspeechservices.com/blog/british-vowels/), [DWDS](https://www.dwds.de/), [RAE](https://dle.rae.es/), and individual entries by [Wikipedia](https://en.wikipedia.org/) and [Wiktionary](https://en.wiktionary.org/) contributors ([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)). A source may document the word, a particular realisation or the sound alone. The review also links to the [LMU language demos](https://www.phonetik.uni-muenchen.de/studium/skripten/languagedemos/Demos/index.html) and [UCLA phonetics course](https://phonetics.ucla.edu/course/contents.html).
 
