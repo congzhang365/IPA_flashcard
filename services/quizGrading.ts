@@ -16,45 +16,28 @@ const normalize = (value: string) => value
   .replace(/[‐‑‒–—−]/g, '-')
   .trim();
 
+// Treat a multi-word place, height or manner as one feature. Accept spaces in
+// place of hyphens without letting e.g. "mid" match "open-mid".
 const labelTerms = (value: string) => normalize(value)
-  .split(/\s+/)
-  .map(term => term.replace(/^[.,;:!?]+|[.,;:!?]+$/g, ''))
-  .filter(Boolean);
+  .replace(/[.,;:!?]/g, ' ')
+  .replace(/\s*-\s*/g, ' ')
+  .replace(/\s+/g, ' ')
+  .replace(/\b(near) (close|open|front|back)\b/g, '$1-$2')
+  .replace(/\b(close|open) mid\b/g, '$1-mid')
+  .replace(/\b(labial|alveolo) (velar|palatal)\b/g, '$1-$2')
+  .replace(/\b(lateral|ejective) (fricative|approximant|click|flap)\b/g, '$1-$2')
+  .split(' ')
+  .filter(term => term && term !== 'vowel' && term !== 'consonant');
 
-const meaningfulLabelTerms = (value: string) => labelTerms(value)
-  .filter(term => term !== 'vowel' && term !== 'consonant');
-
-const termParts = (term: string) => term.split('-').filter(Boolean);
-
-const matchingLabelTerms = (expected: string, answer: string) => {
-  const expectedTerms = meaningfulLabelTerms(expected);
-  const answerTerms = meaningfulLabelTerms(answer);
-  const usedAnswerTerms = new Set<number>();
-  const matchedTerms: string[] = [];
-
-  expectedTerms.forEach(expectedTerm => {
-    const expectedParts = termParts(expectedTerm);
-    const answerIndex = answerTerms.findIndex((answerTerm, index) => {
-      if (usedAnswerTerms.has(index)) return false;
-      return expectedTerm === answerTerm || expectedParts.some(part => termParts(answerTerm).includes(part));
-    });
-
-    if (answerIndex !== -1) {
-      usedAnswerTerms.add(answerIndex);
-      matchedTerms.push(expectedTerm);
-    }
-  });
-
-  return { expectedTerms, matchedTerms };
-};
-
-const gradeLabelComparison = (expectedLabel: string, answerLabel: string): QuizGrade => {
-  const { expectedTerms, matchedTerms } = matchingLabelTerms(expectedLabel, answerLabel);
-  const score: 0 | 0.5 | 1 = matchedTerms.length >= expectedTerms.length
-    ? 1
-    : expectedTerms.length >= 2 && matchedTerms.length === expectedTerms.length - 1
-      ? 0.5
-      : 0;
+const gradeLabelComparison = (card: IPACardData, answerLabel: string, other?: IPACardData): QuizGrade => {
+  const expectedTerms = labelTerms(card.label);
+  const answerTerms = labelTerms(answerLabel);
+  const matchedTerms = expectedTerms.filter(term => answerTerms.includes(term));
+  const exact = (!other || other.id === card.id) && matchedTerms.length === expectedTerms.length
+    && answerTerms.length === expectedTerms.length;
+  const partial = (!other || other.category === card.category) && expectedTerms.length === 3
+    && answerTerms.length <= 3 && matchedTerms.length === 2;
+  const score = exact ? 1 : partial ? 0.5 : 0;
 
   return {
     score,
@@ -94,7 +77,7 @@ export const gradeQuizAnswer = (
     }
     const symbolCard = ipaDataset.find(candidate => normalizeIPA(candidate.symbol) === ipaAnswer);
     return symbolCard
-      ? gradeLabelComparison(card.label, symbolCard.label)
+      ? gradeLabelComparison(card, symbolCard.label, symbolCard)
       : { score: 0, feedback: 'incorrect', matchedLabels: [], expectedLabels: [expected] };
   }
 
@@ -108,7 +91,7 @@ export const gradeQuizAnswer = (
       const exact = cleanLabel(answerLabel) === cleanLabel(card.label);
       return { score: exact ? 1 : 0, feedback: exact ? 'correct' : 'incorrect', matchedLabels: exact ? [card.label] : [], expectedLabels: [card.label] };
     }
-    return gradeLabelComparison(card.label, answerLabel);
+    return gradeLabelComparison(card, answerLabel, symbolCard);
   }
 
   // Examples are supporting reference material, not quiz targets.

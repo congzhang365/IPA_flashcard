@@ -1,6 +1,145 @@
 # IPA365 Flashcards version history
 
-Report the version number with every development handoff. Keep the package, lockfile and README version consistent. The app footer shows the author/copyright line without a preview-version label. Preview versions are not published releases; do not replace the existing GitHub v1.0.0 tag.
+Study Setup displays the installed version beneath the study button.
+
+## 1.1.0 — 15 December 2026 · stable release
+
+- Explore 172 cards in Study and on the interactive IPA chart. The chart covers consonants, vowels, other symbols and diacritics.
+- Read pronunciation tips and real word examples. Play 111 symbol recordings and 146 word recordings covering 167 examples.
+- Choose a custom list, a Newcastle SLT exam list, a daily challenge or a short practice session.
+- Track mastery, earn half stars and badges, and watch the water rise as you clear a deck. Save and restore progress with a local backup.
+- Tap the heart to support IPA365 and see the shared count.
+
+The stable release includes the changes tested through preview.29. Existing study data and backups remain compatible. The [v1.0.0 source](https://github.com/congzhang365/IPA_flashcard/tree/v1.0.0) remains available.
+
+## 1.1.0-preview.29 — 15 December 2026 · local preview
+
+- Added Rising water to the star jar. The water tracks the current deck, with a brief ripple when progress changes and a static display for reduced motion.
+- Added a small version number in Study Setup. Kept word recording credits in the documentation and author tools and removed the student-facing link.
+- Removed the unused Gemini integration, its dependencies, the old handwritten service worker and leftover template code. The bundled recordings, generated PWA, review tools, progress backups and separate Lab remain available.
+- Verified the local preview.28 checkpoint in `.backups/IPA365-v1.1.0-preview.28-local-2026-12-15.zip`. Archived older working files in `.backups/IPA365-preview.28-working-files-2026-12-15.zip`.
+
+## 1.1.0-preview.28 — 15 December 2026 · local preview
+
+- Shortened the tutorial’s Examples entry to two sentences, matched the **E.G.** label in Study Setup and moved the recording credits link to the bottom of the tutorial.
+
+## 1.1.0-preview.27 — 15 December 2026 · local preview
+
+- Merged 38 saved pronunciation reviews into the card data. Updated 26 tips, the source for *pin* and the Persian example label. Kept both *pin* and *pat* on the aspiration card.
+- Applied outlined language labels and indented examples to the cards and chart. The review page identifies the matching settings.
+- Let cards grow to fit both notes, leaving room for the rating buttons, feature tabs and quiz keyboard. Longer cards scroll with the page.
+- Saved the previous app and review drafts locally in `.backups/IPA365-v1.1.0-preview.26-local-2026-12-15.zip` and `.backups/IPA365-pronunciation-preview.26-2026-12-15.json`.
+
+## 1.1.0-preview.26 — 15 December 2026 · local preview
+
+- Simplified 28 example labels across nine languages in Study, Chart, the pronunciation review and the word audio inventory. Kept Modern Standard Arabic, Central Standard Swedish and Standard Southern British English.
+- Updated inherited labels in saved reviews while preserving custom varieties, notes and other edits. All recording links stay the same.
+- Saved the local preview.25 checkpoint in `.backups/IPA365-v1.1.0-preview.25-local-2026-12-15.zip`.
+
+## 1.1.0-preview.25 — 15 December 2026 · local preview
+
+- Replaced *pet* with *bed* on V083 /bed/ and V085 /bɛd/. Each has its own British recording. Kept the French examples *café* and *lait*.
+- Added both recordings to the [listening comparison](word-audio-review.html) and [credits](public/audio/words/credits.html). There are now 167 recorded examples from 146 local MP3s.
+- Updated unedited *pet* examples in saved pronunciation reviews while preserving independent edits and notes.
+- Saved the local preview.24 checkpoint in `.backups/IPA365-v1.1.0-preview.24-local-2026-12-15.zip`.
+
+## 1.1.0-preview.24 — 15 December 2026 · local preview
+
+- Added 15 word excerpts from the UCLA Phonetics Lab Archive, including all five clicks. Their [credits](public/audio/words/credits.html) and [source records](word-audio-review.html) identify the recordings, entries, timings, edits and CC BY-NC 2.0 terms.
+- 81 consonant cards and all 28 vowel cards have recorded words. The labiodental flap ⱱ and uvular implosive ʛ still have only their symbol audio. The two British *pet* examples remain text only.
+- Changed the phonetic lines for *star* and *tar* to [stɑ˞] and [tʰɑ˞]. The broad transcriptions and local recordings stay the same.
+- Saved the local preview.23 checkpoint in `.backups/IPA365-v1.1.0-preview.23-local-2026-12-15.zip`.
+
+## 1.1.0-preview.23 — 15 December 2026 · local preview
+
+- Paired *spin/pin*, *star/tar* and *skin/kin*. Added French recordings of /b d ɡ/ and an Arabic word with phonemic /ʔ/.
+- Revised voicing, lip rounding, linguolabial, raised and half-long examples. Removed the practice prompts and left the voiced and two rounding marks without word audio.
+- Showed two equivalent transcriptions for the tone pairs and the Tangoa example. Updated the language names to Cantonese Chinese and Mandarin Chinese.
+- Updated the [audio inventory](word-audio-review.html) and [credits](public/audio/words/credits.html). 150 of 178 examples have audio from 129 local files.
+- Saved the local preview.22 checkpoint in `.backups/IPA365-v1.1.0-preview.22-local-2026-12-15.zip`.
+
+## 1.1.0-preview.22 — 15 December 2026 · local preview
+
+- Added 61 downloaded word clips and reused matching examples. 151 of 176 examples have audio, including 59 of 61 English examples. [Review recordings and gaps](word-audio-review.html) or see the [source credits](public/audio/words/credits.html).
+- Paired *spin* and *pin* from one speaker, paired rising and falling *hello* from another, and used a shared **English** label where the pronunciation applies across accents.
+- Transcribed *man* as /man/ for Standard Southern British English. Kept the contrasting British *pet* examples and their recorded French counterparts.
+- Matched shorter language labels in saved drafts to the same recordings and allowed the offline cache to hold the complete symbol and word collections after playback.
+- Saved the local preview.21 checkpoint in `.backups/IPA365-v1.1.0-preview.21-local-2026-12-15.zip`.
+
+## 1.1.0-preview.21 — 15 December 2026 · local preview
+
+- Labelled phonetic detail **Phonetically** on cards, chart callouts and review pages. Practice exercises keep **Try the mark**.
+- Added English dictionary links and layout comparisons to the author review. The [word audio review](word-audio-review.html) lists recordings, sources and gaps.
+- Saved the local preview.20 checkpoint in `.backups/IPA365-v1.1.0-preview.20-local-2026-12-15.zip`.
+
+## 1.1.0-preview.20 — 15 December 2026 · local preview
+
+- Made outlined language labels the default on cards, chart callouts and the pronunciation review page.
+- Added small word speakers for 69 examples using [67 credited recordings](public/audio/words/credits.html). Symbol recordings and Sound quiz eligibility are unchanged.
+- Added review filters for recorded and unrecorded examples. Drafts only offer a speaker when the wording, variety and transcription match a linked example.
+- Saved the local preview.19 checkpoint in `.backups/IPA365-v1.1.0-preview.19-local-2026-12-15.zip`.
+
+## 1.1.0-preview.19 — 15 December 2026 · local preview
+
+- Added editing, live preview, local autosave, private notes, approval and revision flags, progress, comparison, revert and JSON export to the development-only pronunciation review.
+- Added three alternate language styles alongside the student version for comparison. Google Analytics does not load on the review page.
+- Saved the local preview.18 checkpoint in `.backups/IPA365-v1.1.0-preview.18-local-2026-12-15.zip`.
+
+## 1.1.0-preview.18 — 15 December 2026 · local preview
+
+- Added yellow Tips and turquoise Examples notes with folded corners, icons and subtle shadows. Cards grow to fit longer examples and quiz controls.
+- Consolidated the 172 tips and 175 draft word examples in `data/ipaData.ts`. Both card layouts and the chart share one formatter. The local [source review](http://127.0.0.1:5174/?pronunciation-review=1) reads the same records.
+- Separated lexical comparisons from production cues. Spelling, broad transcription, meaning, variety and optional phonetic details now have distinct fields. Further content decisions remain under review.
+- Saved the local preview.17 checkpoint in `.backups/IPA365-v1.1.0-preview.17-local-2026-12-15.zip`. No change to card IDs, audio filenames or saved progress.
+
+## 1.1.0-preview.17 — 14 December 2026 · local preview
+
+- Moved “A little love for IPA” to the end of the in-app tutorial, directly above the like button, and added a coral heart icon.
+- Matched the tutorial to Study Setup, including all eight choices in order. Explained how to build and edit My list, how the three daily prompts work and why everyone is welcome to try the shorter Newcastle SLT exam lists.
+- Saved the local preview.16 checkpoint in `.backups/IPA365-v1.1.0-preview.16-local-2026-12-14.zip`.
+
+## 1.1.0-preview.16 — 14 December 2026 · local preview
+
+- Replaced Contrast pairs with Forgotten friends. Cards last answered or rated seven or more days ago return oldest first.
+- Tricky cards requires three cumulative misses. Two consecutive full marks or Yes ratings clear the card. The mastery chart still flags a single miss for practice.
+- Added line icons to six choices and kept emojis for Daily challenge and Newcastle SLT. Both expand on white, with coral reserved for the selection.
+- Progress backup version 5 stores a review day and miss history per card locally. Older records use the last known study day or the upgrade day when unavailable, and carry over at most one known miss. Old Contrast pairs and Tricky cards quizzes return to the paused deck. Existing stars and saved lists carry over.
+- Saved the local preview.15 checkpoint in `.backups/IPA365-v1.1.0-preview.15-local-2026-12-14.zip`.
+
+## 1.1.0-preview.15 — 14 December 2026 · local preview
+
+- Moved the two-column list picker below Prompt and Answer. Daily challenge offers Sound, Symbol and Label. Newcastle SLT expands to the three exam lists.
+- Kept the progress shortcuts on the jar and trophy. The Tutorial explains installation, and Setup offers direct installation when the browser supports it.
+- Added a delete key to the IPA keyboard. Symbol answers suppress the phone keyboard in both card layouts.
+- Added hand-drawn jar designs, rewards for single-quiz and lifetime scores, five new effects and a two-column collection of 28 badges. Nine badges stay hidden until earned.
+- Progress backup version 4 adds the visit streak and best single-quiz score. It reads earlier backups. Heart awards use the existing personal count. No new backend data is required.
+- Saved the local preview.14 checkpoint in `.backups/IPA365-v1.1.0-preview.14-local-2026-12-14.zip`.
+
+## 1.1.0-preview.14 — 14 December 2026 · local preview
+
+- Put all list choices in Study Setup. All IPA is the default. My list supports symbol selection, search, bulk selection and editing. The jar and trophy show progress and rewards.
+- Limited all five short quizzes to the chosen list, including both sides of a contrast pair. Progress backups now save custom selections and accept earlier backups.
+- Fixed partial-word grading that awarded full marks for schwa on close-mid and open-mid central unrounded vowels. Half stars and feedback share one violet colour.
+- Saved the local preview.13 checkpoint in `.backups/IPA365-v1.1.0-preview.13-local-2026-12-14.zip`.
+
+## 1.1.0-preview.13 — 14 December 2026 · local preview
+
+- Kept the star jar on the Study page in both modes. Flashcards show lifetime quiz stars. Quizzes show the current score and animated awards.
+- Moved list selection into **Study Setup**. **Start studying** applies the selected list and settings together. Closing the panel leaves the active deck untouched. Practice and challenges are available through the jar or trophy.
+- Updated the tutorial and added regression tests for both modes and saved decks. The preceding checkpoint is in `.backups/IPA365-v1.1.0-preview.12-local-2026-12-14.zip`.
+
+## 1.1.0-preview.12 — 14 December 2026 · local preview
+
+- Added a Deck menu to Study with the regular deck, Newcastle SLT Year 1 dictation, Year 2 oral and Year 2 dictation, plus shortcuts to practice and challenges. The exam inventories are provisional pending comparison with the linked versions.
+- Kept a separate queue, settings, remembered cards, jar and best scores for each deck. Mastery and lifetime rewards are shared. Updated the tutorial and reset instructions.
+- Version 2 progress backups include every deck. Earlier records and version 1 backups open in the regular deck. The preceding local code checkpoint is in `.backups/IPA365-v1.1.0-preview.11-local-2026-12-14.zip`.
+
+## 1.1.0-preview.11 — 14 December 2026 · local preview
+
+- Added quiz checkpoints, a storage callout, dated progress downloads and validated, confirmed restores. Keep earlier remembered cards, top scores and keyboard choice. Deck resets preserve lifetime rewards.
+- Added half-star merging, streaks, jar effects, eight jar designs, eleven badges, a mastery overlay and short practice challenges. Keep the regular deck paused during challenges.
+- Updated the tutorial and added a development-only sample quiz. Learning progress stays in this browser. The existing Cloudflare counter and Analytics event are unchanged.
+- The previous published version is preserved in `.backups/IPA365-v1.1.0-preview.10-published-2026-11-05.zip` at commit `2dbb031`.
 
 ## 1.1.0-preview.10 — 5 November 2026
 
@@ -149,8 +288,6 @@ Report the version number with every development handoff. Keep the package, lock
 - Preserve meaningful IPA modifiers in marking and distinguish different tone/modifier answers; consonant/vowel label-grading rules are unchanged.
 - Corrected clearly mismatched production cues used by the chart, retained source attribution, and added the approved concise tutorial wording.
 - The epiglottal recordings are source-labelled trills. Audio integrity checks do not substitute for an educator's phonetic listening review.
-
-The intended stable release is **1.1.0**, after preview approval. Publishing a preview does not replace the existing GitHub v1.0.0 release tag.
 
 ## 1.0.0 pre-chart baseline — 30 October 2026
 

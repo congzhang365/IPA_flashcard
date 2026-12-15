@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { IPAFeature, IPACardData, LearningStatus } from '../types';
 import { ChevronRight, ChevronLeft, CheckCircle, XCircle, Check, X, HelpCircle } from 'lucide-react';
 import { AudioButton } from './AudioButton';
-import { IPAKeyboard, KeyboardGroup } from './IPAKKeyboard';
+import { IPAKeyboard, KeyboardGroup, symbolInputProps } from './IPAKKeyboard';
 import { DiacriticExample } from './DiacriticExample';
 import { PronunciationContent, PronunciationLabel } from './PronunciationContent';
 import { FeatureIcon, featureStyles } from './FeatureIcon';
@@ -31,11 +31,7 @@ const FeatureDisplay: React.FC<{ feature: IPAFeature; data: IPACardData }> = ({ 
     case IPAFeature.LABEL:
       return <div className="text-xl font-semibold text-slate-700 text-center px-4 leading-relaxed"><PronunciationLabel card={data} /></div>;
     case IPAFeature.EXAMPLES:
-      return (
-        <div className="flex max-h-[230px] w-full flex-col items-center gap-3 overflow-y-auto px-4">
-          <PronunciationContent card={data} compact />
-        </div>
-      );
+      return <PronunciationContent card={data} />;
     case IPAFeature.SOUND:
       return <AudioButton data={data} folded />;
     default: return null;
@@ -46,8 +42,10 @@ export const FoldedCard: React.FC<FoldedCardProps> = ({
   data, promptFeature, maskedFeature, features, isQuiz, userInput, setUserInput, feedback, onSubmit, keyboardGroup, onKeyboardGroupChange, onMarkStatus 
 }) => {
   const [activeSurface, setActiveSurface] = useState(0);
+  const hasNotes = features.includes(IPAFeature.EXAMPLES);
+  const showingNotes = features[activeSurface] === IPAFeature.EXAMPLES;
   const inputRef = React.useRef<HTMLInputElement | null>(null);
-  const hasKeyboard = isQuiz && maskedFeature === IPAFeature.SYMBOL;
+  const hasKeyboard = !!isQuiz && maskedFeature === IPAFeature.SYMBOL;
 
   useEffect(() => {
     // Start at the prompt feature
@@ -60,6 +58,11 @@ export const FoldedCard: React.FC<FoldedCardProps> = ({
 
   // Surface is masked only if it's the target and no feedback has been given yet
   const isCurrentSurfaceMasked = isQuiz && features[activeSurface] === maskedFeature && feedback === 'none';
+  React.useEffect(() => {
+    if (isCurrentSurfaceMasked && window.matchMedia('(pointer:fine)').matches && !document.querySelector('dialog[open]')) {
+      inputRef.current?.focus({preventScroll:true});
+    }
+  }, [isCurrentSurfaceMasked]);
 
   const handleQuizSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -69,7 +72,7 @@ export const FoldedCard: React.FC<FoldedCardProps> = ({
 
   return (
     <div 
-      className={`w-full max-w-sm ${hasKeyboard ? 'h-[clamp(480px,calc(100dvh-300px),620px)]' : 'h-[390px]'} relative flex flex-col items-center justify-center bg-white rounded-3xl shadow-2xl border border-slate-100 overflow-hidden cursor-pointer group`}
+      className={`w-full max-w-sm ${hasNotes ? 'notes-fold' : hasKeyboard ? 'h-full' : 'h-[390px]'} relative flex flex-col items-center justify-center bg-white rounded-3xl shadow-2xl border border-slate-100 overflow-hidden cursor-pointer group`}
       onClick={nextSurface}
     >
       {/* Visual fold effect */}
@@ -85,18 +88,19 @@ export const FoldedCard: React.FC<FoldedCardProps> = ({
         ))}
       </div>
 
-      <div className="flex h-full w-full flex-col items-center justify-start overflow-y-auto px-8 pb-24 pt-16 text-center" key={activeSurface}>
-        <div className={`mb-6 flex items-center gap-2 text-[10px] font-black uppercase tracking-[0.3em] ${featureStyles[features[activeSurface]].text}`}>
+      <div className={`folded-surface flex h-full w-full flex-col items-center justify-start text-center ${showingNotes ? 'examples-face' : isCurrentSurfaceMasked && hasNotes ? 'folded-quiz' : 'overflow-y-auto px-8 pb-24 pt-16'}`} key={activeSurface}>
+        {!showingNotes && <div className={`mb-6 flex items-center gap-2 text-[10px] font-black uppercase tracking-[0.3em] ${featureStyles[features[activeSurface]].text}`}>
           <FeatureIcon feature={features[activeSurface]} className="text-lg" />
           {features[activeSurface]}
-        </div>
+        </div>}
         
         {isCurrentSurfaceMasked ? (
           <div className="w-full max-w-[240px] animate-in zoom-in-95 duration-300" onClick={(e) => e.stopPropagation()}>
              <h3 className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-4">Identify this sound</h3>
              <form onSubmit={handleQuizSubmit} className="flex flex-col gap-3">
                <input
-                autoFocus
+                aria-label="Quiz answer"
+                {...symbolInputProps(hasKeyboard)}
                 ref={inputRef}
                 type="text"
                 value={userInput}
@@ -117,13 +121,13 @@ export const FoldedCard: React.FC<FoldedCardProps> = ({
             </form>
           </div>
         ) : (
-          <div className="animate-in fade-in zoom-in duration-500 flex flex-col items-center w-full">
+          <div className="folded-content animate-in fade-in zoom-in duration-500 flex flex-col items-center w-full">
             {isQuiz && features[activeSurface] === maskedFeature && feedback !== 'none' && (
               <div className="mb-6 animate-bounce">
                 {feedback === 'correct' ? 
                   <div className="flex items-center gap-2 text-green-500 font-black text-xs tracking-widest"><CheckCircle className="w-5 h-5" /> EXCELLENT</div> : 
                   feedback === 'partial' ?
-                    <div className="flex items-center gap-2 text-violet-500 font-black text-xs tracking-widest"><HelpCircle className="w-5 h-5" /> HALF POINT</div> :
+                    <div className="flex items-center gap-2 half-credit text-xs tracking-widest"><span className="half-icon text-xl" aria-hidden>★</span> HALF STAR</div> :
                     <div className="flex items-center gap-2 text-red-500 font-black text-xs tracking-widest"><XCircle className="w-5 h-5" /> REVISE THIS</div>
                 }
               </div>
@@ -132,20 +136,23 @@ export const FoldedCard: React.FC<FoldedCardProps> = ({
             <FeatureDisplay feature={features[activeSurface]} data={data} />
             
             {onMarkStatus && (feedback !== 'none' || !isQuiz) && (
-              <div className="mt-6 mb-2 flex gap-4 animate-in fade-in slide-in-from-bottom-4 duration-700" onClick={(e) => e.stopPropagation()}>
+              <div className="card-ratings mt-6 mb-2 flex gap-4 animate-in fade-in slide-in-from-bottom-4 duration-700" onClick={(e) => e.stopPropagation()}>
                 <button 
+                  aria-label="NO"
                   onClick={() => onMarkStatus(LearningStatus.NO)} 
                   className="p-4 bg-red-50 text-red-500 rounded-2xl hover:bg-red-100 transition-all active:scale-90 shadow-sm"
                 >
                   <X className="w-6 h-6"/>
                 </button>
                 <button 
+                  aria-label="MAYBE"
                   onClick={() => onMarkStatus(LearningStatus.MAYBE)} 
                   className="p-4 bg-secondary/10 text-secondary rounded-2xl hover:bg-secondary/20 transition-all active:scale-90 shadow-sm"
                 >
                   <HelpCircle className="w-6 h-6"/>
                 </button>
                 <button 
+                  aria-label="REMEMBERED"
                   onClick={() => onMarkStatus(LearningStatus.REMEMBERED)} 
                   className="p-4 bg-green-50 text-green-500 rounded-2xl hover:bg-green-100 transition-all active:scale-90 shadow-sm"
                 >
@@ -160,22 +167,26 @@ export const FoldedCard: React.FC<FoldedCardProps> = ({
       {/* Surface Cycle Controls */}
       <button 
         onClick={(e) => { e.stopPropagation(); prevSurface(); }} 
-        className="absolute left-4 top-1/2 -translate-y-1/2 p-3 text-slate-100 hover:text-primary transition-all active:scale-75 z-20 bg-white/50 backdrop-blur-sm rounded-full border border-slate-50 opacity-0 group-hover:opacity-100"
+        aria-label="Previous feature"
+        className="folded-step absolute left-4 top-1/2 -translate-y-1/2 p-3 text-slate-100 hover:text-primary transition-all active:scale-75 z-20 bg-white/50 backdrop-blur-sm rounded-full border border-slate-50 opacity-0 group-hover:opacity-100"
       >
         <ChevronLeft className="w-6 h-6" />
       </button>
       <button 
         onClick={(e) => { e.stopPropagation(); nextSurface(); }} 
-        className="absolute right-4 top-1/2 -translate-y-1/2 p-3 text-slate-100 hover:text-primary transition-all active:scale-75 z-20 bg-white/50 backdrop-blur-sm rounded-full border border-slate-50 opacity-0 group-hover:opacity-100"
+        aria-label="Next feature"
+        className="folded-step absolute right-4 top-1/2 -translate-y-1/2 p-3 text-slate-100 hover:text-primary transition-all active:scale-75 z-20 bg-white/50 backdrop-blur-sm rounded-full border border-slate-50 opacity-0 group-hover:opacity-100"
       >
         <ChevronRight className="w-6 h-6" />
       </button>
 
       {/* Surface Navigation Tab Bar */}
-      <div className="absolute bottom-0 inset-x-0 h-14 flex border-t border-slate-50">
+      <div className="folded-tabs absolute bottom-0 inset-x-0 h-14 flex border-t border-slate-50">
         {features.map((feature, i) => (
           <button
             key={i}
+            aria-label={feature}
+            aria-pressed={i === activeSurface}
             onClick={(e) => { e.stopPropagation(); setActiveSurface(i); }}
             className={`flex-1 flex items-center justify-center transition-all ${
               i === activeSurface

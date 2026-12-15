@@ -8,7 +8,7 @@ import './LikesWidget.css';
 
 const number = (value: number) => value.toLocaleString('en-GB');
 
-export const LikesWidget: React.FC<{ children?: React.ReactNode }> = ({ children }) => {
+export const LikesWidget: React.FC<{ children?: React.ReactNode; onHearts?: (mine:number) => void }> = ({ children, onHearts }) => {
   const [client] = useState(createBrowserLikesClient);
   const [picker] = useState(() => new HeartReactionPicker());
   const [state, setState] = useState(() => client.getSnapshot());
@@ -18,6 +18,7 @@ export const LikesWidget: React.FC<{ children?: React.ReactNode }> = ({ children
   const sequence = useRef(0);
   const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
   const mounted = useRef(false);
+  useEffect(() => { onHearts?.(state.mine); }, [state.mine,onHearts]);
 
   useEffect(() => {
     mounted.current = true;

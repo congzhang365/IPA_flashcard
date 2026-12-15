@@ -1,5 +1,5 @@
 /*
- * Dependency-free regression suite for IPA365 v1.1.0-preview.10.
+ * Regression suite for IPA365 Flashcards.
  * Run with `npm test` (Node 20+). No build, DOM, network, or file writes.
  * Rendering checks use real React SSR; they do not claim to test browser layout,
  * font shaping, pointer interactions, or pronunciation quality by ear.
@@ -16,10 +16,11 @@ const React = require('react');
 const { renderToStaticMarkup } = require('react-dom/server');
 
 const ROOT = path.resolve(__dirname, '..');
-const VERSION = '1.1.0-preview.10';
+const VERSION = require('../package.json').version;
 const AUDIO_DIR = path.join(ROOT, 'public', 'audio');
 const audioFilenames = fs.readdirSync(AUDIO_DIR)
   .filter(name => name.toLowerCase().endsWith('.mp3')).sort();
+const wordFilenames = fs.readdirSync(path.join(AUDIO_DIR, 'words')).filter(name => name.endsWith('.mp3')).sort();
 const readSource = filename => fs.readFileSync(path.join(ROOT, filename), 'utf8');
 const plain = value => JSON.parse(JSON.stringify(value));
 const sequence = (prefix, first, last) => Array.from(
@@ -35,6 +36,7 @@ function makeLoader({ globals = {}, externals = {}, logger = console,
     setTimeout, clearTimeout, setInterval, clearInterval, queueMicrotask,
     __APP_VERSION__: VERSION,
     __BUNDLED_AUDIO_FILES__: [...audioFilenames],
+    __BUNDLED_WORD_FILES__: [...wordFilenames],
     ...globals,
   });
 
@@ -90,8 +92,7 @@ function makeLoader({ globals = {}, externals = {}, logger = console,
 }
 
 const load = makeLoader();
-const { ipaDataset } = load('data/ipaData.ts');
-const { additionalToneCards } = load('data/toneData.ts');
+const { ipaDataset, additionalToneCards } = load('data/ipaData.ts');
 const { KEYBOARD_GROUPS, IPAKeyboard } = load('components/IPAKKeyboard.tsx');
 const { IPAFeature } = load('types.ts');
 const { gradeQuizAnswer } = load('services/quizGrading.ts');
@@ -103,6 +104,431 @@ const chart = load('data/chartData.ts');
 const byId = new Map(ipaDataset.map(card => [card.id, card]));
 const render = (component, props) => renderToStaticMarkup(React.createElement(component, props));
 const noop = () => {};
+
+describe('Local progress, mastery and the star jar', () => {
+  const study = load('services/studyProgress.ts');
+  const storage = load('services/progressStorage.ts');
+  const jar = load('components/StarJar.tsx');
+  const quiz = (...queue) => {
+    const p = study.initialProgress();
+    p.deck = { ...p.deck, queue, start: queue.length, settings: { ...study.defaults, mode: 'QUIZ' } };
+    return p;
+  };
+  const roundTrip = p => storage.decodeProgress(storage.encodeProgress(p)).progress;
+
+  test('Study always shows the jar, with lifetime stars for flashcards and session stars for quizzes', () => {
+    const memory = new Map();
+    const localStorage = { getItem: key => memory.get(key) ?? null };
+    const loader = makeLoader({globals:{window:{location:{search:''},localStorage},localStorage}});
+    const App = loader('App.tsx').default;
+    const {SettingsOverlay} = loader('components/SettingsOverlay.tsx');
+    const show = p => {
+      memory.set(storage.STORAGE_KEY, storage.encodeProgress(p));
+      const html = render(App,{});
+      assert.match(html,/class="jar-strip"/);
+      assert.doesNotMatch(html,/aria-label="Choose a list"/);
+      return html;
+    };
+    const flash = study.initialProgress();
+    flash.units = 31;
+    assert.match(show(flash),/Star jar, 15½ lifetime stars/);
+    assert.match(show(study.mark(flash,load('types.ts').LearningStatus.REMEMBERED)),/Star jar, 15½ lifetime stars/);
+    const active = study.mark(study.configureStudy(flash,{...study.defaults,mode:'QUIZ'}),.5);
+    assert.match(show(active),/Star jar, ½ star\./);
+    const setup = render(SettingsOverlay,{record:active,children:null});
+    assert.ok(setup.includes(`<small class="setup-version">v${VERSION}</small>`));
+    assert.match(setup,/aria-label="Choose a list"/);
+    assert.doesNotMatch(setup,/<select|Practice lists|Study lists/);
+    assert.ok(setup.indexOf('Answer') < setup.indexOf('Choose a list'));
+    assert.doesNotMatch(setup,/Show Install Instructions|My progress|Year 2 oral/);
+    assert.ok(setup.indexOf('Daily challenge') < setup.indexOf('Newcastle SLT'));
+    const examSetup=render(SettingsOverlay,{record:study.switchList(active,'year2Oral')});
+    for (const name of ['Year 1 dictation','Year 2 oral','Year 2 dictation']) assert.ok(examSetup.includes(name));
+    assert.doesNotMatch(setup,/Contrast pairs/);
+    assert.match(setup,/After 3 misses/);
+    assert.match(setup,/After 7 days away/);
+    assert.equal((setup.match(/class="list-title"><svg/g) || []).length,6);
+    assert.match(setup,/☀️<\/span>Daily challenge/);
+    assert.match(setup,/🎓<\/span>Newcastle SLT/);
+    const choices = ['All IPA','My list','Daily challenge','Newcastle SLT','Tricky cards','Forgotten friends','Weekly mystery','Five-minute quiz'];
+    const progress = render(loader('components/ProgressPanel.tsx').ProgressPanel,{p:active});
+    const duringQuiz = render(SettingsOverlay,{record:study.startActivity(active,'weekly'),children:null});
+    assert.match(duringQuiz,/Continue Weekly mystery/);
+    for (const name of choices) {
+      assert.ok(setup.includes(name), name);
+      assert.ok(duringQuiz.includes(name),name);
+      assert.ok(!progress.includes(name),name);
+    }
+    const picker = render(loader('components/DeckPicker.tsx').CustomPicker,{initial:['C001','V079']});
+    assert.match(picker,/View selected \(2\)/);
+    assert.match(picker,/Use 2 cards/);
+    assert.match(picker,/aria-label="p · Voiceless bilabial plosive" aria-pressed="true"/);
+  });
+
+  test('daily choices use the right prompt and answer, honour the chosen cards and resume the original deck', () => {
+    const p = study.configureStudy(study.initialProgress(), study.defaults,'custom',undefined,['D109','C001']);
+    for (const [key, prompt, masked] of [['daily','SOUND','SYMBOL'],['dailySymbol','SYMBOL','LABEL'],['dailyLabel','LABEL','SYMBOL']]) {
+      const activity = roundTrip(study.startActivity(p,key));
+      assert.equal(activity.deck.settings.promptFeature,IPAFeature[prompt]);
+      assert.equal(activity.deck.settings.maskedFeature,IPAFeature[masked]);
+      assert.equal(activity.deck.queue.length,1);
+      assert.deepEqual(plain(study.activityIds(p,key,1)),[key==='daily'?'C001':'D109']);
+      assert.deepEqual(plain(study.finishActivity(activity).deck),plain(p.deck));
+      const setup = render(load('components/SettingsOverlay.tsx').SettingsOverlay,{record:activity});
+      assert.ok(setup.includes('Continue '+study.activities[key]));
+      assert.ok(setup.includes('Enter label') && setup.includes('Enter symbol'));
+    }
+  });
+  test('one-quiz jar unlocks persist while lifetime rewards continue past 172', () => {
+    assert.equal(study.themes.length,16);
+    assert.equal(study.themes.filter(t=>t.session).length,4);
+    const sprout = study.themes.find(t=>t.name==='Sprout');
+    let p = study.configureStudy(study.initialProgress(),{...study.defaults,mode:'QUIZ'});
+    p.units = 1999;
+    const top = study.themes.find(t=>t.name==='Supernova');
+    assert.equal(study.jarRemaining(p,top),1);
+    assert.equal(study.jarRemaining(p,sprout),20);
+    for(let n=0;n<10;n++) p=study.mark(p,1);
+    p.theme='Sprout';
+    p = roundTrip(study.resetDeck(p));
+    assert.equal(study.jarRemaining(p,sprout),0);
+    assert.equal(study.jarRemaining(p,top),0);
+    assert.equal(p.bestSessionUnits,20);
+    assert.equal(p.deck.units,0);
+    assert.throws(()=>storage.encodeProgress({...p,theme:'Phoenix'}));
+    for (const theme of study.themes) {
+      const html=render(jar.JarArt,{theme:theme.name,units:6,fraction:.2});
+      assert.ok(html.includes('data-design="'+theme.name+'"'));
+      assert.doesNotMatch(html,/🌉/);
+    }
+  });
+  test('visit streaks count once each local day, preserve badges through gaps and use no heart IDs',()=>{
+    let p = study.initialProgress();
+    for(let n=1;n<=500;n++) {
+      p=study.visit(p,20000+n);
+      assert.equal(study.visit(p,20000+n),p);
+      assert.equal(p.visitRun,n);
+      assert.equal(p.badges.length,study.visitGoals.filter(g=>g<=n).length);
+    }
+    p=roundTrip(study.visit(p,20502));
+    assert.equal(p.visitRun,1);
+    assert.equal(p.days,0);
+    for(const n of [99,100,999,1000,9999,10000]) {
+      p=roundTrip(study.grantBadges(p,{mine:n}));
+      assert.equal(p.badges.length,7+study.heartGoals.filter(g=>g<=n).length);
+    }
+    assert.doesNotMatch(storage.encodeProgress(p),/clientId|confirmed|"mine"/);
+    assert.equal(study.badges.length,28);
+    assert.equal(study.badges.filter(b=>b.hidden).length,9);
+  });
+  test('active time and speed ignore idle gaps and partial answers do not count as fast correct answers',()=>{
+    const timer = new study.SessionTimer();
+    for (let i=0;i<10;i++) timer.answer(1,5000*i);
+    let p=study.grantBadges(study.initialProgress(),timer.answer(.5,50000));
+    assert.deepEqual(plain(p.badges),['Quick Thinker','Lightning Round']);
+    assert.deepEqual(plain(timer.answer(.5,120000)),{minutes:0,fast:0});
+    for(let i=1;i<=30;i++) p=study.grantBadges(p,timer.answer(0,120000+i*30000));
+    assert.deepEqual(plain(roundTrip(p).badges),['Quick Thinker','Lightning Round','In the Zone','Deep Focus']);
+    assert.equal(timer.answer(1,2000000).minutes,0);
+    assert.equal(timer.answer(.5,2000100).fast,1);
+  });
+  test('preview.14 backups preserve unlocked jars, custom symbols and past quiz records',()=>{
+    const record = study.configureStudy(study.initialProgress([],[27]),study.defaults,'custom',undefined,['C005']);
+    record.units=400;
+    record.lastDay=19999;record.dayRun=3;record.days=5;record.theme='Galaxy';
+    const v3=JSON.parse(storage.encodeProgress(record));
+    v3.version=3;
+    for(const key of ['lastVisit','visitRun','bestSessionUnits']) delete v3.progress[key];
+    const p=storage.decodeProgress(JSON.stringify(v3)).progress;
+    assert.equal(p.bestSessionUnits,54);
+    assert.equal(p.visitRun,3);
+    assert.equal(p.theme,'Galaxy');
+    assert.deepEqual(plain(p.customIds),['C005']);
+    assert.throws(()=>storage.encodeProgress({...p,bestSessionUnits:-1}));
+  });
+  test('preview.15 upgrades saved history, retires old challenges and keeps regular queues and stars', () => {
+    const p = study.mark(quiz('V079','V080'),.5,123);
+    const old = JSON.parse(storage.encodeProgress(study.startActivity(p,'weekly')));
+    old.version = 4;
+    old.progress.history.V079 = {self:'UNSEEN',tried:true,correctRun:0,confusedWith:'V080'};
+    const restore = () => storage.decodeProgress(JSON.stringify(old)).progress;
+    assert.equal(restore().deck.activity,'weekly');
+    for (const activity of ['contrast','practice']) {
+      old.progress.deck.activity=activity;
+      const restored = roundTrip(restore());
+      assert.deepEqual(plain(restored),plain(p));
+      assert.deepEqual(plain(study.practiceIds(restored)),[]);
+      assert.deepEqual(plain(study.forgottenIds(restored,130)),['V079']);
+    }
+    old.progress.history.V079.confusedWith='invalid';
+    assert.throws(restore,/valid IPA365/);
+    for (const changes of [{misses:-1},{lastReviewed:'today'},{recovering:true},{extra:1}]) {
+      const bad = JSON.parse(storage.encodeProgress(p));
+      Object.assign(bad.progress.history.V079,changes);
+      assert.throws(()=>storage.decodeProgress(JSON.stringify(bad)),/valid IPA365/);
+    }
+  });
+  test('old remembered cards, scores and keyboard migrate without changing hearts or awarding badges', () => {
+    const memory = new Map([
+      ['learned_map', '{"C001":"REMEMBERED","V079":"MAYBE","old":"REMEMBERED"}'],
+      ['quiz_top_scores', '[42,33.5,11]'],['ipa_keyboard_group','Vowels'],['ipa365_hearts_v1','private-id'],
+    ]);
+    const store = makeLoader({ globals: { localStorage: { getItem: k => memory.get(k) ?? null, setItem: (k,v) => memory.set(k,v) } } })('services/progressStorage.ts');
+    const {progress:p, source} = store.readProgress();
+    assert.deepEqual(plain(p.learned), ['C001']);
+    assert.equal(p.deck.queue.length,171);
+    assert.deepEqual(plain(p.best), [42,33.5,11]);
+    assert.equal(p.keyboard,'Vowels');
+    assert.equal(p.units,0);
+    assert.equal(study.level(p.history.C001),'learning');
+    const raw = store.saveProgress(p,source);
+    assert.equal(memory.get('ipa365_hearts_v1'),'private-id');
+    assert.doesNotMatch(raw,/hearts|client_id|private-id/);
+    assert.deepEqual(plain(store.readProgress().progress),plain(p));
+    assert.throws(() => store.saveProgress(p,source),/another tab/);
+  });
+  test('an answer is committed once with the next card, including half-points and retries', () => {
+    let p = quiz('V079','V092','C001');
+    p = roundTrip(study.mark(p,.5));
+    assert.equal(p.units,1);
+    assert.equal(p.deck.index,1);
+    assert.equal(p.history.V079.misses,1);
+    assert.deepEqual(plain(study.practiceIds(p)),[]);
+    p = roundTrip(study.mark(p,.5));
+    assert.equal(p.deck.units,2);
+    assert.equal(p.deck.index,2);
+    assert.equal(study.starText(1),'½');
+    assert.equal(study.starText(2),'1');
+    p = roundTrip(study.mark(p,0));
+    assert.doesNotMatch(storage.encodeProgress(p),/confusedWith|userInput/);
+    assert.equal(p.deck.index,0);
+    p = roundTrip(study.mark(p,1));
+    assert.deepEqual(plain(p.deck.queue),['V092','C001']);
+    assert.equal(p.recoveries,1);
+    assert.equal(p.units,4);
+    assert.equal(p.best.length,0);
+  });
+  test('incorrect answers move to the end. Best scores record completed regular runs once', () => {
+    let p = quiz('C001','C002');
+    p.best = [8,2,1];
+    p.bestSessionUnits = 16;
+    p = study.mark(p,0);
+    assert.deepEqual(plain(p.deck.queue),['C002','C001']);
+    p = study.mark(study.mark(study.mark(p,.5),1),1);
+    assert.deepEqual(plain(roundTrip(p).best),[8,2.5,2]);
+    assert.equal(study.mark(p,1),p);
+    assert.ok(p.badges.includes('Baby Phonetician'));
+    const reset = roundTrip(study.resetDeck(p));
+    assert.equal(reset.units,5);
+    assert.equal(reset.deck.units,0);
+    assert.deepEqual(plain(reset.badges),plain(p.badges));
+    assert.deepEqual(plain(reset.history),plain(p.history));
+    assert.equal(reset.learned.length,0);
+  });
+  test('three misses add a tricky card, two successes clear it and quiz mastery stays independent', () => {
+    let p = study.configureStudy(study.initialProgress(),study.defaults,'custom',undefined,['C001']);
+    const id = p.deck.queue[0];
+    p = roundTrip(study.mark(study.mark(p,'MAYBE'),'NO'));
+    assert.deepEqual(plain(study.practiceIds(p)),[]);
+    assert.equal(study.level(p.history[id]),'practice');
+    p = study.mark(p,'MAYBE');
+    assert.deepEqual(plain(study.practiceIds(p)),[id]);
+    assert.equal(p.units,0);
+    p = study.startActivity(p,'practice');
+    for (const expected of ['learning','mastered','secure']) {
+      if (!p.deck.queue.length) p = {...p,deck:{...p.deck,queue:[id]}};
+      p = study.mark(p,1);
+      assert.equal(study.level(p.history[id]),expected);
+      assert.deepEqual(plain(study.practiceIds(p)),expected === 'learning' ? [id] : []);
+    }
+    assert.equal(p.best.length,0);
+  });
+  test('misses accumulate across sessions, a new miss breaks recovery and Yes can clear a card', () => {
+    let p = quiz('C001');
+    const answer = result => {
+      if (!p.deck.queue.length) p = {...p, learned:[], deck:quiz('C001').deck};
+      p = roundTrip(study.mark(p,result));
+    };
+    for(const score of [0,1,.5]) answer(score);
+    assert.deepEqual(plain(study.practiceIds(p)),[]);
+    answer(0);
+    assert.deepEqual(plain(study.practiceIds(p)),['C001']);
+    for(const score of [1,.5,1]) answer(score);
+    assert.deepEqual(plain(study.practiceIds(p)),['C001']);
+    p = study.configureStudy(p,study.defaults,'custom',undefined,['C001']);
+    p = roundTrip(study.mark(p,'REMEMBERED'));
+    assert.deepEqual(plain(study.practiceIds(p)),[]);
+    assert.equal(p.history.C001.misses,0);
+    assert.equal(study.level(p.history.C001),'learning');
+  });
+  test('Forgotten friends includes previously reviewed cards at seven days, oldest first', () => {
+    let p = quiz('C001','C002','C003');
+    assert.equal(study.startActivity(p,'forgotten'),p);
+    p = study.mark(p,1,100);
+    p = study.mark(p,.5,101);
+    p = roundTrip(study.mark(p,0,102));
+    assert.deepEqual(plain(study.activityIds(p,'forgotten',106)),[]);
+    assert.deepEqual(plain(study.activityIds(p,'forgotten',107)),['C001']);
+    assert.deepEqual(plain(study.activityIds(p,'forgotten',109)),['C001','C002','C003']);
+    p = study.mark(p,1,109);
+    assert.deepEqual(plain(study.forgottenIds(p,109)),['C001','C003']);
+    assert.deepEqual(plain(study.forgottenIds(p,116)),['C001','C003','C002']);
+    p = study.configureStudy(p,study.defaults,'custom',undefined,['C001','C004']);
+    p.deck.index = p.deck.queue.indexOf('C001');
+    p = roundTrip(study.mark(p,'MAYBE',116));
+    assert.deepEqual(plain(study.forgottenIds(p,122)),[]);
+    assert.deepEqual(plain(study.forgottenIds(p,123)),['C001']);
+  });
+  test('daily sound is playable and side activities preserve the original quiz and its exact order', () => {
+    const p = study.mark(quiz('V079','V092'),.5,study.dayNumber()-7);
+    p.history.V079.misses = 3;
+    for (const type of Object.keys(study.activities)) {
+      const temp = roundTrip(study.startActivity(p,type));
+      assert.equal(temp.deck.activity,type);
+      if (type === 'daily') assert.ok(audioFilenames.includes(temp.deck.queue[0]+'.mp3'));
+      if (type === 'sprint') assert.ok(temp.deck.ends > Date.now());
+      const after = roundTrip(study.finishActivity(study.mark(temp,1)));
+      assert.deepEqual(plain(after.deck),plain(p.deck));
+      assert.deepEqual(plain(after.learned),plain(p.learned));
+      assert.equal(after.units,p.units+2);
+      assert.deepEqual(plain(after.best),[]);
+    }
+    assert.deepEqual(study.activityIds(p,'weekly',4),study.activityIds(p,'weekly',10));
+    assert.notDeepEqual(study.activityIds(p,'weekly',10),study.activityIds(p,'weekly',11));
+  });
+  test('a whole deck fits, resets preserve achievements, and gap days only restart day streaks', () => {
+    let p = quiz(...byId.keys());
+    for(let day=100;day<=102;day++) {
+      if(day!==100) p = study.resetDeck(p);
+      while(p.deck.queue.length) p = study.mark(p,1,day);
+    }
+    assert.equal(p.dayRun,3);
+    assert.equal(p.days,3);
+    assert.equal(p.units,1032);
+    assert.ok(p.badges.includes('IPA365') && p.badges.includes('Phonetician Extraordinaire'));
+    const after = roundTrip(study.mark(study.resetDeck(p),0,106));
+    assert.equal(after.dayRun,1);
+    assert.equal(after.days,4);
+    assert.equal(after.streak,0);
+    assert.ok(after.badges.includes('Phonetician Extraordinaire'));
+  });
+  test('disabled storage, corrupt JSON and stale versions never trigger a destructive write', () => {
+    for (const getItem of [() => {throw Error('blocked');}, () => '{broken']) {
+      const store = makeLoader({globals:{localStorage:{getItem}}})('services/progressStorage.ts');
+      const fallback = store.readProgress();
+      assert.ok(fallback.warning);
+      assert.equal(fallback.progress.deck.queue.length,172);
+    }
+    const raw = storage.encodeProgress(quiz('C001','V079'));
+    for(const corrupt of [
+      x => x.version++, x => x.progress.deck.queue.push('C001'), x => x.progress.deck.index = -1,
+      x => x.progress.deck.queue[0] = 'bad', x => x.progress.units = 0.1,
+      x => x.progress.deck.settings.maskedFeature = 'EXAMPLES', x => x.progress.heartId = 'bad',
+      x => x.progress.history.C001 = {}, x => x.progress.deck.activity = 'daily',
+    ]) {
+      const bad = JSON.parse(raw);
+      corrupt(bad);
+      assert.throws(() => storage.decodeProgress(JSON.stringify(bad)),/unchanged/);
+    }
+  });
+  test('backup size is checked before reading and only correctly versioned progress is accepted', async () => {
+    await assert.rejects(storage.readBackup({size:300000,text:noop}),/too large/);
+    const p = quiz('V079');
+    const raw = storage.encodeProgress(p);
+    const result = await storage.readBackup({size:raw.length,text:async () => raw});
+    assert.deepEqual(plain(result.progress),plain(p));
+  });
+  test('restoring through Study Setup requires confirmation and persists the chosen checkpoint', async () => {
+    let index = 0;
+    const slots = [];
+    const store = new Map();
+    const loader = makeLoader({
+      globals:{localStorage:{getItem:key => store.get(key) ?? null, setItem:(key,v) => store.set(key,v)}},
+      externals:{react:{...React, useRef:()=>({current:null}),useState(initial) {
+        const n = index++;
+        if (!(n in slots)) slots[n] = initial;
+        return [slots[n], value => {slots[n] = value;}];
+      }}},
+    });
+    const { BackupCallout } = loader('components/ProgressPanel.tsx');
+    const persistence = loader('services/progressStorage.ts');
+    const record = quiz('C001');
+    const old = persistence.saveProgress(record,null);
+    const example = study.mark(quiz('V079','V092'),.5);
+    const raw = storage.encodeProgress(example);
+    function renderCallout() {
+      index = 0;
+      const nodes = [];
+      const walk = node => {
+        if (Array.isArray(node)) return node.forEach(walk);
+        if (!node?.props) return;
+        nodes.push(node);
+        walk(node.props.children);
+      };
+      walk(BackupCallout({record,warning:'',sample:false,restore:p=>!!persistence.saveProgress(p,old,true)}));
+      return nodes;
+    }
+    const choose = async text => renderCallout().find(n=>n.type === 'input').props.onChange({
+      target:{files:[{size:text.length, text:async()=>text}]},
+    });
+    const button = name => renderCallout().find(n=>n.type==='button' && n.props.children === name);
+    await choose('invalid');
+    assert.ok(!button('Replace progress'));
+    await choose(raw);
+    assert.ok(button('Replace progress'));
+    assert.equal(store.get(storage.STORAGE_KEY),old);
+    button('Cancel').props.onClick();
+    assert.ok(!button('Replace progress'));
+    assert.equal(store.get(storage.STORAGE_KEY),old);
+    await choose(raw);
+    button('Replace progress').props.onClick();
+    assert.deepEqual(plain(persistence.readProgress().progress),plain(example));
+  });
+  test('water follows deck clearance independently of star totals, including partial answers', () => {
+    function bar(p) {
+      const {start, queue, units} = p.deck;
+      return render(jar.StarJar, {units, fraction: 1 - queue.length/start, theme: 'Glass', best: [], onOpen: noop});
+    }
+    const partial = study.mark(quiz('C001','C002'), .5);
+    const midway = study.mark(partial, 1);
+    const complete = study.mark(midway, 1);
+    for (const [progress,percent] of [[partial,0],[midway,50],[complete,100]]) {
+      const html = bar(progress);
+      assert.ok(html.includes(`translateY(${100-percent}%)`));
+      assert.ok(html.includes(`scaleY(${percent === 50 ? 1 : 0})`));
+      assert.ok(html.includes(`${percent}% cleared. View my progress`));
+      assert.match(html,/class="jar-water" data-moving="false"/);
+    }
+    assert.match(bar(partial),/½/);
+    const css=readSource('components/StarJar.css');
+    assert.match(css,/prefers-reduced-motion:reduce[\s\S]*?\.jar-water \*[^{}]*\{animation:none/);
+  });
+  test('merge, streak, quarter and finale effects run in order. A full deck has 172 star shapes', () => {
+    assert.equal(jar.chooseEffect(.5,2,0,6,8),'merge');
+    assert.equal(jar.chooseEffect(1,10,5,6,8),'meteor');
+    assert.equal(jar.chooseEffect(1,4,2,6,8),'constellation');
+    assert.equal(jar.chooseEffect(1,20,10,0,10),'fireworks');
+    const html = render(jar.JarArt, {units:343, fraction:1, theme:'Galaxy'});
+    assert.equal((html.match(/<use /g) || []).length,172);
+    assert.match(html,/clip-path=/);
+    assert.match(html,/fill="var\(--half-star\)"/);
+    const half = render(jar.StarJar,{units:3, fraction:.2, theme:'Glass',best:[],award:{id:1,amount:.5,effect:'shoot'}});
+    assert.match(half,/class="half-credit">½ /);
+    assert.match(half,/class="half-credit">\+½ star/);
+    assert.match(half,/jar-shoot jar-half/);
+    const whole = render(jar.JarArt,{units:4, fraction:.2, theme:'Glass'});
+    assert.doesNotMatch(whole,/clip-path=|var\(--half-star\)/);
+    assert.match(render(jar.StarJar, {units:343, fraction:.5,theme:'Glass',best:[],onOpen:noop}),/171½/);
+    assert.match(readSource('components/StarJar.css'),/prefers-reduced-motion/);
+  });
+  test('mastery labels and settings callout use the same progress without exposing personal identifiers', () => {
+    const p = study.mark(quiz('C001','C002'),.5);
+    const chartHtml = render(load('components/IPAChart.tsx').IPAChart,{progress:p,mastery:true});
+    assert.match(chartHtml,/Voiceless bilabial plosive\. Practise/);
+    const panel = render(load('components/ProgressPanel.tsx').BackupCallout,{ record:p, warning:'', restore:noop });
+    for (const name of ['Download progress','Restore progress','private session','Clearing site data']) assert.ok(panel.includes(name));
+  });
+});
 
 // Verified read-only against data/ipaData.ts inside
 // .backups/IPA365-v1.0.0-pre-chart-2026-10-30.zip. Embed the snapshot so CI
@@ -132,6 +558,168 @@ const newToneSymbols = {
   D177: '↗', D178: '↘',
 };
 const chartOnlySymbols = { C079: 'ɧ', C080: 'pʼ', C081: 'tʼ', C082: 'kʼ', C083: 'sʼ' }; // IDs retained from preview.1.
+
+describe('Newcastle SLT study lists', () => {
+  const { studyLists } = load('data/studyLists.ts');
+  const study = load('services/studyProgress.ts');
+  const storage = load('services/progressStorage.ts');
+  const { LearningStatus } = load('types.ts');
+  const symbols = queue => queue.map(id => byId.get(id).symbol).sort();
+  const roundTrip = p => storage.decodeProgress(storage.encodeProgress(p)).progress;
+  const quiz = { ...study.defaults, mode: 'QUIZ' };
+  const listening = { ...quiz, activeFeatures: [IPAFeature.SOUND, IPAFeature.LABEL], promptFeature: IPAFeature.SOUND };
+  const consonants = 'p b t d ʈ ɖ c ɟ k ɡ q ɢ ʔ m ɱ n ɳ ɲ ŋ ɴ ʙ r ʀ ⱱ ɾ ɽ ɸ β f v θ ð s z ʃ ʒ ʂ ʐ ç ʝ x ɣ χ ʁ ħ ʕ h ɦ ɬ ɮ ʋ ɹ ɻ j ɰ l ɭ ʎ ʟ ʘ ǀ ǃ ǂ ǁ ɓ ɗ ɠ pʼ tʼ kʼ ʍ w ɥ'.split(' ');
+  const vowels = [...'iyɨʉɯuɪʊeøɤoəɛœɜʌɔaɑɒ'];
+  const common = ['ʰ','̪','̴','ʼ','͡','͜'];
+  const oral = [...common,'̥','̤','̰','̃','̟','̠','̚'];
+  const written = [...oral,'̬','̹','̜','̈','̩','ʷ','ʲ','̝','̞','̘','̙','ⁿ','ː','ˑ','˘','́','̀','̌','̂'];
+  test('applying a study list and mode together restores the right queue, filters and jar', () => {
+    let p = study.configureStudy(study.initialProgress(), quiz, 'regular', 'vowel');
+    p = study.mark(p,.5);
+    const saved = plain(p.deck);
+    const other = roundTrip(study.configureStudy(p, listening, 'year2Oral'));
+    assert.equal(other.deck.queue.length,94);
+    assert.equal(other.deck.settings.promptFeature,IPAFeature.SOUND);
+    assert.equal(other.deck.category,'all');
+    assert.equal(other.units,1);
+    assert.equal(other.deck.units,0);
+    assert.deepEqual(plain(study.configureStudy(other, quiz, 'regular').deck),saved);
+    assert.deepEqual(plain(p.deck),saved);
+    assert.equal(study.configureStudy(p,quiz),p);
+    const challenge = study.startActivity(other,'weekly');
+    assert.equal(study.configureStudy(challenge,quiz,'regular'),challenge);
+  });
+  for (const [list, diacritics] of Object.entries({year1Dictation:common, year2Oral:oral, year2Dictation:written})) {
+    test(list + ' matches the chart, including category filters and listening prompts', () => {
+      const all = [...consonants,...vowels,...diacritics];
+      assert.equal(studyLists[list].ids.size, all.length);
+      for (const [category, expected] of Object.entries({all, consonant:consonants, vowel:vowels, diacritic:diacritics})) {
+        for (const settings of [study.defaults,quiz]) {
+          const deck = study.makeDeck([],settings,category,list);
+          assert.deepEqual(plain(symbols(deck.queue)),[...expected].sort());
+        }
+      }
+      const sounds = study.makeDeck([],listening,'diacritic',list);
+      assert.equal(sounds.category,'all');
+      assert.deepEqual(plain(symbols(sounds.queue)),[...consonants,...vowels].sort());
+    });
+  }
+  test('each deck remembers its place, quiz jar and best scores across practice, resets and backups', () => {
+    const regular = study.initialProgress(['C001'],[34]);
+    let p = study.switchList(regular, 'year1Dictation');
+    assert.ok(p.deck.queue.includes('C001'));
+    p = study.mark(p,LearningStatus.REMEMBERED);
+    const first = p.learned[0];
+    const saved = plain(p.deck);
+    p = study.switchList(p,'year2Oral');
+    assert.ok(p.deck.queue.includes(first));
+    p.deck = study.makeDeck([],quiz,'vowel',p.list);
+    p = study.mark(p,.5);
+    const before = plain(p.deck);
+    p = roundTrip(study.startActivity(p,'weekly'));
+    assert.deepEqual(plain(study.finishActivity(p).deck),before);
+    p = roundTrip(study.switchList(p,'year2Dictation'));
+    p = study.resetDeck(p);
+    assert.equal(p.deck.queue.length,studyLists.year2Dictation.ids.size);
+    p = study.switchList(roundTrip(p),'year2Oral');
+    assert.deepEqual(plain(p.deck),before);
+    while (p.deck.queue.length) p = study.mark(p,1);
+    assert.deepEqual(plain(p.best),[21.5]);
+    const lifetime = p.units;
+    p = study.switchList(roundTrip(p),'year1Dictation');
+    assert.deepEqual(plain(p.deck),saved);
+    assert.deepEqual(plain(p.learned),[first]);
+    assert.deepEqual(plain(p.best),[]);
+    p = study.switchList(roundTrip(study.resetDeck(p)),'regular');
+    assert.deepEqual(plain(p.deck),plain(regular.deck));
+    assert.deepEqual(plain(p.best),[34]);
+    assert.deepEqual(plain(p.learned),['C001']);
+    assert.equal(p.units,lifetime);
+  });
+  test('My list survives backups, switching, reordering, filters, edits and resets', () => {
+    const ids = ['C001','V079','D109'];
+    const original = study.mark(study.configureStudy(study.initialProgress(),quiz,'regular'),1);
+    const custom = roundTrip(study.configureStudy(original,quiz,'custom',undefined,ids));
+    assert.deepEqual(plain(symbols(custom.deck.queue)),['i','p','ʰ']);
+    const listened = roundTrip(study.configureStudy(custom,listening));
+    assert.deepEqual(plain(symbols(listened.deck.queue)),['i','p']);
+    assert.deepEqual(plain(study.configureStudy(custom,quiz,'custom','vowel').deck.queue),['V079']);
+    const half = study.mark(custom,.5);
+    const away = roundTrip(study.configureStudy(half,quiz,'regular'));
+    assert.deepEqual(plain(away.deck),plain(original.deck));
+    const back = roundTrip(study.configureStudy(away,quiz,'custom',undefined,[...ids].reverse()));
+    assert.deepEqual(plain(back.deck),plain(half.deck));
+    for (const bad of [[],['wrong'],['C001','C001']]) {
+      assert.equal(study.configureStudy(back,quiz,'custom',undefined,bad),back);
+    }
+    assert.equal(study.configureStudy(back,listening,'custom',undefined,['D109']),back);
+    const updated = roundTrip(study.configureStudy(back,quiz,'custom',undefined,['D109']));
+    assert.equal(updated.units,half.units);
+    assert.equal(updated.deck.units,0);
+    assert.deepEqual(plain(updated.deck.queue),['D109']);
+    assert.equal(study.startActivity(updated,'daily'),updated);
+    assert.deepEqual(plain(study.resetDeck(study.mark(updated,1)).deck.queue),['D109']);
+    const invalid = JSON.parse(storage.encodeProgress(back));
+    invalid.progress.customIds = ['C001'];
+    assert.throws(()=>storage.decodeProgress(JSON.stringify(invalid)));
+  });
+  test('all quick lists respect exam and custom limits, including tricky and older cards', () => {
+    const p = study.initialProgress();
+    for (const id of ['C001','C003','C083']) {
+      p.history[id] = {...study.blankHistory(),tried:true,misses:3,lastReviewed:study.dayNumber()-7};
+    }
+    const ids = ['C001','C002','C003'];
+    for (const key of ['year1Dictation','year2Oral','year2Dictation','custom']) {
+      const scope = key === 'custom' ? new Set(ids) : studyLists[key].ids;
+      for (const type of Object.keys(study.activities)) {
+        const temp = roundTrip(study.startActivity(p,type,key,ids));
+        assert.equal(temp.list,key);
+        assert.equal(temp.deck.activity,type);
+        assert.ok(temp.deck.queue.length && temp.deck.queue.every(id=>scope.has(id)));
+        if (type === 'practice') assert.deepEqual(plain(temp.deck.queue),['C001','C003']);
+        if (type === 'forgotten') assert.deepEqual(plain(temp.deck.queue),['C001','C003']);
+        if (type === 'weekly') assert.equal(temp.deck.queue.length,Math.min(10,scope.size));
+        const resumed = roundTrip(study.finishActivity(temp));
+        assert.deepEqual(plain(resumed.deck),plain(temp.paused));
+      }
+    }
+  });
+  test('preview.13 backups keep the saved exam when old challenges included unrelated symbols', () => {
+    const p = study.configureStudy(study.initialProgress(),quiz,'year1Dictation');
+    const prev = JSON.parse(storage.encodeProgress(study.startActivity(p,'weekly')));
+    prev.version = 2;
+    for(const key of ['lastVisit','visitRun','bestSessionUnits']) delete prev.progress[key];
+    delete prev.progress.customIds;
+    prev.progress.deck.queue[0] = 'C083';
+    assert.deepEqual(plain(storage.decodeProgress(JSON.stringify(prev)).progress),plain(p));
+  });
+  test('preview.11 progress migrates with its paused deck intact, and invalid lists are rejected', () => {
+    const p = study.startActivity(study.initialProgress(['C001'],[18.5]), 'daily');
+    const old = JSON.parse(storage.encodeProgress(p));
+    old.version = 1;
+    old.progress.history.C001 = {self:'REMEMBERED',tried:false,correctRun:0,confusedWith:null};
+    for(const key of ['lastVisit','visitRun','bestSessionUnits']) delete old.progress[key];
+    delete old.progress.list;
+    delete old.progress.savedLists;
+    delete old.progress.customIds;
+    assert.deepEqual(plain(storage.decodeProgress(JSON.stringify(old)).progress),plain(p));
+    const active = study.switchList(study.switchList(p,'year1Dictation'),'year2Oral');
+    const raw = storage.encodeProgress(active);
+    for (const change of [
+      s => { s.list = 'unknown'; },
+      s => { s.deck.queue[0] = 'C083'; },
+      s => { s.savedLists.year1Dictation.deck.queue[0] = 'D154'; },
+      s => { s.savedLists.year1Dictation.learned = ['D154']; },
+      s => { s.savedLists.year2Oral = s.savedLists.year1Dictation; },
+      s => { s.savedLists.unexpected = s.savedLists.regular; },
+      s => { s.savedLists.regular.note = 'unexpected field'; },
+    ]) {
+      const invalid = JSON.parse(raw);
+      change(invalid.progress);
+      assert.throws(() => storage.decodeProgress(JSON.stringify(invalid)), /valid IPA365/);
+    }
+  });
+});
 
 describe('Study dataset and keyboard coverage', () => {
   test('172 cards have unique, nonempty IDs and exact Unicode symbols', () => {
@@ -242,6 +830,37 @@ function assertGrade(card, input, feature, score) {
 }
 
 describe('Quiz grading', () => {
+  test('schwa gets one star only for schwa, and half for four central unrounded neighbours', () => {
+    for (const c of ipaDataset.filter(c => c.category === 'vowel')) {
+      const score = c.symbol === 'ə' ? 1 : 'ɨɘɜɐ'.includes(c.symbol) ? .5 : 0;
+      assertGrade(c,'ə',IPAFeature.SYMBOL,score);
+      assertGrade(c,'ə',IPAFeature.LABEL,score);
+      assertGrade(c,'Mid central unrounded vowel',IPAFeature.LABEL,score);
+    }
+  });
+  test('all vowel pairs score on whole height, backness and rounding terms', () => {
+    const vowels = ipaDataset.filter(c=>c.category==='vowel');
+    for (const c of vowels) for (const other of vowels) {
+      const terms = other.label.split(' ');
+      const matches = c.label.split(' ').slice(0,3).filter((term,i)=>term===terms[i]).length;
+      const score = matches === 3 ? 1 : matches === 2 ? .5 : 0;
+      assertGrade(c,other.symbol,IPAFeature.SYMBOL,score);
+      assertGrade(c,other.label.replaceAll('-',' '),IPAFeature.LABEL,score);
+    }
+  });
+  test('no other sound can receive full credit, including a subset of a compound place or manner', () => {
+    const sounds = ipaDataset.filter(c=>c.category!=='diacritic');
+    for (const c of sounds) for (const other of sounds) if (other.id!==c.id) {
+      assert.notEqual(gradeQuizAnswer(c,other.symbol,IPAFeature.SYMBOL).score,1,c.symbol+' vs '+other.symbol);
+    }
+    const card = symbol=>sounds.find(c=>c.symbol===symbol);
+    assertGrade(card('ʌ'),'o',IPAFeature.SYMBOL,0);
+    assertGrade(card('ʍ'),'x',IPAFeature.SYMBOL,.5);
+    assertGrade(card('l'),'ɹ',IPAFeature.SYMBOL,.5);
+    assertGrade(card('ɬ'),'ɮ',IPAFeature.SYMBOL,.5);
+    assertGrade(card('ɘ'),'close mid central',IPAFeature.LABEL,.5);
+    assertGrade(card('ɘ'),'close-mid central unrounded rounded',IPAFeature.LABEL,0);
+  });
   test('every study symbol, including every new tone/arrow, earns one for an exact answer', () => {
     for (const card of ipaDataset) assertGrade(card, card.symbol, IPAFeature.SYMBOL, 1);
   });
@@ -333,6 +952,138 @@ function audioHarness({ immediate = false, throws = false } = {}) {
 }
 
 describe('Bundled audio availability and URLs', () => {
+  test('the voicing and rounding examples have no speakers or practice prompts', () => {
+    const { WordExample } = load('components/PronunciationContent.tsx');
+    for (const id of ['D108', 'D110', 'D111']) {
+      const example = byId.get(id).examples[0];
+      const html = render(WordExample, { example });
+      assert.equal(example.recording, undefined);
+      assert.equal(html.includes('With final voicing'), id === 'D108');
+      assert.doesNotMatch(html, /Try the mark|Play word/);
+    }
+    assert.match(byId.get('D108').pronunciationTip,/hiz.*\[hɪz\]/);
+    assert.match(render(WordExample, { example: byId.get('C001').examples[0] }), /Phonetically/);
+  });
+
+  test('word audio is credited, playable and independent of the symbol inventory', async () => {
+    assert.ok(readSource('README.md').includes('(public/audio/words/credits.html)'));
+    assert.doesNotMatch(readSource('App.tsx'),/words\/credits\.html|Word recording credits/i);
+    const { service, instances } = audioHarness({ immediate: true });
+    const credits = readSource('public/audio/words/credits.html');
+    const examples = ipaDataset.flatMap(card => card.examples);
+    const linked = examples.filter(e => e.recording);
+    assert.equal(linked.length, 167);
+    const noWordAudio = ipaDataset.filter(c => c.category !== 'diacritic' && !c.examples.some(e => e.recording));
+    assert.deepEqual(plain(noWordAudio.map(c => c.symbol)), ['ⱱ', 'ʛ']);
+    for (const card of noWordAudio) assert.ok(service.hasBundledAudio(card.id), card.id);
+    assert.equal(linked.filter(e => e.source.startsWith('https://archive.phonetics.ucla.edu/')).length, 15);
+    assert.equal(wordFilenames.length, 146);
+    assert.deepEqual([...new Set(linked.map(e => e.recording))].sort(), wordFilenames);
+    const creditRows = [...credits.matchAll(/<li id="([^"]+)">([\s\S]*?)<\/li>/g)];
+    assert.deepEqual(creditRows.map(row => row[1]).sort(), wordFilenames);
+    for (const [, file, entry] of creditRows) {
+      assert.ok(entry.includes('href="' + file + '"'), file);
+      if (entry.includes('UCLA Phonetics Lab Archive')) {
+        assert.match(entry, /href="https:\/\/archive\.phonetics\.ucla\.edu\/Language\/\w+\/\w+_record_details\.html#\d+"/, file);
+        assert.match(entry, /href="https:\/\/creativecommons\.org\/licenses\/by-nc\/2\.0\/"/, file);
+        assert.match(entry, /href="https:\/\/zenodo\.org\/records\/\d+"/, file);
+        assert.match(entry, /Word list entry \d+, excerpt [\d.]+–[\d.]+ s/, file);
+      } else {
+        assert.match(entry, /href="https:\/\/commons\.wikimedia\.org\/wiki\/File:/, file);
+      }
+      assert.match(entry, /creativecommons\.org|Public domain/, file);
+    }
+    for (const example of examples) {
+      const file = service.wordRecordingFor(example);
+      assert.equal(file, example.recording, example.word);
+      if (!file) continue;
+      assert.ok(credits.includes('id="' + file + '"'));
+      assert.ok(fs.statSync(path.join(AUDIO_DIR, 'words', file)).size > 0);
+      assert.ok(await service.playWord(example));
+      assert.equal(instances.at(-1).src, './audio/words/' + file);
+      assert.equal(instances.filter(a => !a.paused).length, 1);
+    }
+    assert.notEqual(service.wordRecordingFor(byId.get('V105').examples[0]), service.wordRecordingFor(byId.get('D118').examples[0]));
+    assert.equal(service.hasBundledAudio('D118'), false);
+  });
+
+  test('shared English examples use one label and the British TRAP examples retain their accent', () => {
+    const { service } = audioHarness();
+    const { initialReview } = load('services/pronunciationReview.ts');
+    const [spin, pin] = initialReview(byId.get('C001')).draft.examples;
+    assert.deepEqual([spin.language, spin.word, spin.ipa, spin.phonetic], ['English','spin','/spɪn/','[spɪn]']);
+    assert.deepEqual([pin.language, pin.word, pin.ipa, pin.phonetic], ['English','pin','/pɪn/','[pʰɪn]']);
+    assert.ok(service.wordRecordingFor(spin) && service.wordRecordingFor(pin));
+    assert.notEqual(service.wordRecordingFor(spin), service.wordRecordingFor(pin));
+    assert.equal(service.wordRecordingFor(pin), byId.get('D109').examples[0].recording);
+    const man = byId.get('C014').examples[0];
+    assert.deepEqual([man.language, man.variety, man.word, man.ipa],
+      ['British English','Standard Southern British English','man','/man/']);
+    assert.ok(service.wordRecordingFor(man));
+    assert.equal(service.wordRecordingFor({ ...man, ipa: '/mæn/' }), undefined);
+    assert.equal(byId.get('V087').examples[0].ipa, '/bæt/');
+    const english = ipaDataset.flatMap(card => card.examples).filter(e => e.language.endsWith('English'));
+    assert.deepEqual(plain(english.filter(e => !e.recording).map(e => e.ipa)), ['/hɪs/']);
+    assert.notEqual(byId.get('D177').examples[0].recording, byId.get('D178').examples[0].recording);
+  });
+
+  test('shorter language names in drafts keep the same word and transcription checks', () => {
+    const { service } = audioHarness();
+    for (const [id, language] of [['C012','Persian'], ['V101','Mandarin Chinese'], ['V102','French'], ['D167','Cantonese']]) {
+      const example = byId.get(id).examples[0];
+      const draft = { ...example, language, variety: undefined, recording: undefined };
+      assert.equal(service.wordRecordingFor(draft), example.recording, id);
+      assert.equal(service.wordRecordingFor({ ...draft, ipa: '/x/' }), undefined, id);
+      assert.equal(service.wordRecordingFor({ ...draft, variety: 'another accent' }), undefined, id);
+    }
+  });
+
+  test('the cards and audio review agree on language labels and linked recordings', () => {
+    const inventory = JSON.parse(readSource('word-audio-review.html').split('id="records">')[1].split('</script>')[0]);
+    const examples = ipaDataset.flatMap(card => card.examples.map((example, index) => ({
+      slot: card.id + '_EG' + (index + 1), language: example.language,
+      variety: example.variety || '', recording: example.recording || '',
+    })));
+    assert.deepEqual(inventory.entries.map(({slot, language, variety, recording}) =>
+      ({slot, language, variety, recording})), plain(examples));
+    assert.deepEqual([...new Set(examples.map(e => e.variety).filter(v => v.includes('Standard')))].sort(),
+      ['Central Standard Swedish', 'Modern Standard Arabic', 'Standard Southern British English']);
+    assert.equal(byId.get('C051').examples[0].variety, 'Netherlands');
+  });
+
+  test('review edits cannot play a stale clip or supply their own path', async () => {
+    const { service, instances } = audioHarness({ immediate: true });
+    const { initialReview } = load('services/pronunciationReview.ts');
+    const example = initialReview(byId.get('V083')).draft.examples[1];
+    assert.equal(example.recording, undefined);
+    assert.ok(service.wordRecordingFor({...example, word:'café'.normalize('NFD'), meaning:'coffee'}));
+    for (const edit of [{word:'pet'}, {ipa:'/ka/'}, {language:'English'}, {variety:'Canadian French'}, {phonetic:'[kafe]'}, {alternativeIPA:'/ka/'}]) {
+      assert.equal(await service.playWord({...example,...edit,recording:'../C001.mp3'}), false);
+    }
+    assert.equal(instances.length, 0);
+    const missing = makeLoader({globals:{__BUNDLED_WORD_FILES__:[]}})('services/audioService.ts');
+    assert.equal(missing.wordRecordingFor(example), undefined);
+  });
+
+  test('switching between word and symbol audio cancels only the previous player', async () => {
+    const { service, instances } = audioHarness({ immediate: true });
+    const results = [];
+    const done = failed => results.push(failed);
+    const example = byId.get('V083').examples[1];
+    await service.playWord(example, done);
+    await service.playIPASound('V083','e');
+    assert.equal(instances[0].paused, true);
+    service.stopWord(done);
+    assert.equal(instances[1].paused, false);
+    await service.playWord(example, done);
+    assert.equal(instances[1].paused, true);
+    instances[0].onended();
+    instances[2].onerror();
+    await service.playWord(example, done);
+    instances[3].onended();
+    assert.deepEqual(results, [false,true,false]);
+  });
+
   test('the 111 generated names match all actual C001–C083 and V079–V106 MP3s', () => {
     const expectedIds = [...sequence('C', 1, 83), ...sequence('V', 79, 106)];
     assert.equal(audioFilenames.length, 111);
@@ -609,7 +1360,7 @@ describe('IPA chart data and initial server render', () => {
       assert.ok(sounds.has(row.left) && row.description, row.left);
       for (const id of row.right.filter(Boolean)) assert.ok(sounds.has(id), id);
     }
-    for (const id of ['D138', 'D147A', 'D147B']) assert.ok(chart.notationCues[id]);
+    for (const id of ['D138', 'D147A', 'D147B']) assert.ok(sounds.get(id)?.pronunciationTip);
     assert.match(chart.chartSource.url, /^https:\/\/www\.internationalphoneticassociation\.org\//);
     assert.equal(chart.chartSource.licenceUrl, 'https://creativecommons.org/licenses/by-sa/4.0/');
   });
@@ -642,7 +1393,6 @@ describe('IPA chart data and initial server render', () => {
 
 describe('Shared pronunciation formatting and diacritic chart coverage', () => {
   const { pronunciationContent, splitAnnotatedText } = load('data/pronunciation.ts');
-  const { lexicalExamples } = load('data/wordExamples.ts');
   const { PronunciationContent, WordExample } = load('components/PronunciationContent.tsx');
 
   test('ordinary slash prose stays prose while explicit IPA spans use Doulos', () => {
@@ -656,29 +1406,124 @@ describe('Shared pronunciation formatting and diacritic chart coverage', () => {
     assert.equal(splitAnnotatedText('words/words and prose / more prose', []).length, 1);
   });
 
-  test('all 172 cards have a shared tip without rewriting any source wording', () => {
+  test('one editable tip and one or two illustrated examples for each of the 172 cards', () => {
     for (const card of ipaDataset) {
-      const expected = card.pronunciationTip || chart.notationCues[card.id] || card.words.filter(word => typeof word === 'string').join(' ');
-      assert.equal(pronunciationContent(card).tip.map(part => part.text).join(''), expected, card.id);
+      const { id, examples, pronunciationTip, tipReference } = card;
+      const content = pronunciationContent(card);
+      assert.ok(pronunciationTip && tipReference, id);
+      assert.equal(content.tip.map(part => part.text).join(''), pronunciationTip, id);
+      assert.ok(examples.length >= 1 && examples.length <= 2, id);
+      assert.equal(content.examples, examples);
+      const target = card.symbol.replace('˘', '\u0306').normalize('NFD');
+      for (const example of examples) {
+        for (const field of ['word', 'ipa', 'meaning', 'language', 'source']) assert.ok(example[field], id + ' ' + field);
+        assert.match(example.ipa, /^\/[^/\[\]]+\/$/, id);
+        assert.match(example.source, /^https:\/\//, id);
+        if (example.phonetic) assert.match(example.phonetic, /^\[[^\[\]]+\]$/, id);
+        assert.ok([example.ipa, example.phonetic || ''].some(value => value.normalize('NFD').includes(target)), id);
+        const markup = render(WordExample, { example });
+        assert.match(markup, /<em>/);
+        assert.ok(textContent(markup).includes("'" + example.meaning + "'"), id);
+        if (example.variety) assert.ok(textContent(markup).includes('(' + example.variety + ')'), id);
+        assert.ok(textContent(markup).includes((example.variety ? '(' + example.variety + ')' : example.language) + ': '), id);
+        assert.ok(leafSpans(markup).some(span => /ipa-font/.test(span.attributes) && span.text === example.ipa));
+        assert.ok(!markup.includes(example.source));
+      }
     }
   });
 
-  test('structured lexical examples include italic spelling, broad IPA, a quoted meaning and variety', () => {
-    for (const [id, example] of Object.entries(lexicalExamples)) {
-      assert.ok(byId.has(id), id);
-      for (const field of ['word', 'ipa', 'meaning', 'language', 'variety', 'source']) assert.ok(example[field], `${id}: ${field}`);
-      assert.match(example.ipa, /^\/[^/\[\]]+\/$/, id);
-      assert.match(example.source, /^https:\/\//, id);
-      const markup = render(WordExample, { example });
-      assert.match(markup, /<em>/);
-      assert.ok(textContent(markup).includes(`'${example.meaning}'`), id);
-      assert.ok(leafSpans(markup).some(span => /ipa-font/.test(span.attributes) && span.text === example.ipa));
+  test('the plosive contrasts have the right words, release details and recordings', () => {
+    for (const [id, plainWord, aspiratedWord, stop] of [['C001','spin','pin','p'],['C003','star','tar','t'],['C009','skin','kin','k']]) {
+      const [first, second] = byId.get(id).examples;
+      assert.equal(first.word, plainWord);
+      assert.equal(second.word, aspiratedWord);
+      assert.ok(first.phonetic.startsWith('[s' + stop) && !first.phonetic.includes('ʰ'));
+      assert.ok(second.phonetic.startsWith('[' + stop + 'ʰ'));
+      assert.ok(first.recording && second.recording && first.recording !== second.recording);
     }
+    for (const [id, word] of [['C002','beau'],['C004','dé'],['C010','goût']]) {
+      const card = byId.get(id);
+      const [e] = card.examples;
+      assert.equal(e.language, 'French');
+      assert.equal(e.word, word);
+      assert.ok(e.recording);
+      assert.match(card.pronunciationTip, /utterance-initial position.*between vowels/i);
+    }
+    assert.deepEqual(plain(byId.get('C003').examples.map(e => [e.ipa, e.phonetic])),
+      [['/stɑr/', '[stɑ˞]'], ['/tɑr/', '[tʰɑ˞]']]);
+    assert.equal(byId.get('C013').examples[0].ipa, '/saʔala/');
+    assert.equal(byId.get('D127').examples[0].phonetic, '[bɛ̝t]');
+    assert.equal(byId.get('D142').examples[0].phonetic, '[ˈemɑˑ]');
+  });
+
+  test('tone cards lead with the target notation and display the other as an equivalent', () => {
+    for (let n = 0; n < 10; n++) {
+      const a = byId.get('D' + (148 + n*2)).examples[0];
+      const b = byId.get('D' + (167 + n)).examples[0];
+      assert.equal(a.ipa, b.alternativeIPA);
+      assert.equal(b.ipa, a.alternativeIPA);
+      assert.equal(a.recording, b.recording);
+      for (const example of [a, b]) {
+        const text = textContent(render(WordExample, { example }));
+        assert.ok(text.includes(example.ipa + ' or ' + example.alternativeIPA), text);
+        assert.doesNotMatch(text, /Phonetically|Try the mark/);
+        assert.ok(['Cantonese Chinese','Mandarin Chinese','English'].includes(example.language));
+      }
+    }
+    const tangoa = byId.get('D121').examples[0];
+    assert.ok(textContent(render(WordExample, { example:tangoa })).includes('/t̼et̼e/ or /p̼ep̼e/'));
+  });
+
+  test('bed has distinct British recordings and both French examples keep their audio', () => {
+    const { service } = audioHarness();
+    const { initialReview } = load('services/pronunciationReview.ts');
+    const recordings = new Set();
+    for (const [id, ipa, variety, french] of [['V083','/bed/','Received Pronunciation','café'],['V085','/bɛd/','Standard Southern British English','lait']]) {
+      const [example, other] = initialReview(byId.get(id)).draft.examples;
+      assert.deepEqual([example.language, example.word, example.ipa, example.variety], ['British English', 'bed', ipa, variety]);
+      const file = service.wordRecordingFor(example);
+      assert.ok(file?.startsWith(id + '_EG1-'));
+      recordings.add(file);
+      assert.equal(other.word, french);
+      assert.ok(service.wordRecordingFor(other));
+    }
+    assert.equal(recordings.size, 2);
+  });
+  test('the aspiration example has both levels', () => {
+    assert.equal(byId.get('D109').examples[0].phonetic, '[pʰɪn]');
+  });
+
+  test('reviewed tips explicitly tag phonetic demonstrations, including inside longer examples', () => {
+    for (const id of ['C001','C002','C003','C004','C009','C010','C012','C013','C015','C061','C066','C068',
+      'C080','C081','C082','V087','V088','V089','V095','V097','V098','V103','V104','V106']) {
+      const {tip} = pronunciationContent(byId.get(id));
+      const expected = byId.get(id).pronunciationTip.match(/\[[^\]]+\]|\/[^/\s]+\//gu) || [];
+      const annotated = tip.filter(p=>p.kind==='ipa').map(p=>p.text);
+      assert.ok(expected.length && expected.every(part => annotated.includes(part)), id);
+    }
+    assert.equal(byId.get('C012').examples[0].variety, undefined);
+    assert.ok(byId.get('V095').tipIPA.includes('bɜːdz'));
+  });
+
+  test('only matched words offer a speaker and transient tooltips stay noninteractive', () => {
+    const card = byId.get('V083');
+    const markup = render(PronunciationContent, { card });
+    assert.match(markup, /Play word café in French/);
+    assert.match(markup, /Play word bed in British English/);
+    assert.doesNotMatch(render(PronunciationContent, { card: byId.get('D108') }), /Play word hiss/);
+    assert.doesNotMatch(render(PronunciationContent, { card, wordAudio:false }), /<button/);
+    const props = { ...cardProps, data: card, promptFeature: IPAFeature.EXAMPLES, maskedFeature: IPAFeature.LABEL };
+    assert.match(render(Flashcard, props), /Play word café/);
+    assert.match(render(FoldedCard, { ...props, features:[IPAFeature.EXAMPLES, IPAFeature.SYMBOL, IPAFeature.LABEL] }), /Play word café/);
   });
 
   test('both card layouts render the same formatted example as the chart content', () => {
     const card = byId.get('V099');
     const common = textContent(render(PronunciationContent, { card }));
+    const headings = render(PronunciationContent, { card }).match(/<h3\b/g);
+    assert.equal(headings.length, 2);
+    assert.match(common, /Tips.*Examples/);
+    assert.doesNotMatch(common.split('Examples')[0], /vous|luna|Yorkshire boot/);
     const props = { ...cardProps, data: card, promptFeature: IPAFeature.EXAMPLES, maskedFeature: IPAFeature.LABEL };
     assert.ok(textContent(render(Flashcard, props)).includes(common));
     assert.ok(textContent(render(FoldedCard, { ...props, features: [IPAFeature.EXAMPLES, IPAFeature.SYMBOL, IPAFeature.LABEL] })).includes(common));
@@ -716,6 +1561,27 @@ describe('Shared pronunciation formatting and diacritic chart coverage', () => {
     }
   });
 
+  test('both card layouts suppress the touch keyboard only for symbols and allow deletion without refocusing',()=>{
+    const touch=makeLoader({globals:{window:{matchMedia:()=>({matches:true})},requestAnimationFrame:cb=>cb()}});
+    const keyboard=touch('components/IPAKKeyboard.tsx');
+    for (const component of ['Flashcard','FoldedCard']) {
+      const card=touch('components/'+component+'.tsx')[component];
+      const props={...cardProps,isQuiz:true,maskedFeature:IPAFeature.SYMBOL,promptFeature:IPAFeature.LABEL,
+        features:[IPAFeature.SYMBOL,IPAFeature.LABEL,IPAFeature.SOUND]};
+      const html=render(card,props);
+      assert.match(html,/inputMode="none"/i);
+      assert.match(html,/readonly/i);
+      assert.match(html,/Delete last symbol/);
+      const labels=render(card,{...props,maskedFeature:IPAFeature.LABEL,promptFeature:IPAFeature.SYMBOL,features:[IPAFeature.LABEL,IPAFeature.SYMBOL]});
+      assert.match(labels,/<input/);
+      assert.doesNotMatch(labels,/inputMode="none"|readonly|Delete last symbol/i);
+    }
+    const input={readOnly:true,selectionStart:2,selectionEnd:2,focus:()=>assert.fail('opened phone keyboard'),setSelectionRange:noop};
+    let text='tʼ';
+    const kb=keyboard.IPAKeyboard({value:text,onChange:v=>{text=v},group:'Consonants',inputRef:{current:input}});
+    kb.props.children[0].props.children[1].props.onClick();
+    assert.equal(text,'');
+  });
   test('the mixed IPA label and quiz symbol inputs select the IPA font', () => {
     const { PronunciationLabel } = load('components/PronunciationContent.tsx');
     const label = render(PronunciationLabel, { card: byId.get('C079') });
@@ -724,6 +1590,203 @@ describe('Shared pronunciation formatting and diacritic chart coverage', () => {
     // SSR starts on surface zero; use the symbol surface for the masked input.
     for (const markup of [render(Flashcard, props), render(FoldedCard, { ...props, features: [IPAFeature.SYMBOL, IPAFeature.LABEL, IPAFeature.SOUND] })]) {
       assert.match(markup, /<input[^>]+class="[^"]*\bipa-font\b/);
+    }
+  });
+});
+
+describe('Author pronunciation review', () => {
+  const memory = new Map();
+  const store = {
+    getItem: k => memory.get(k) ?? null,
+    setItem: (k,v) => memory.set(k,v),
+    removeItem: k => memory.delete(k),
+  };
+  const service = makeLoader({globals:{localStorage:store}})('services/pronunciationReview.ts');
+  const { initialReview, storeReview, loadReviews, revise, changed, hasWork, exportReviews, problems, sourceUrl, reviewPrefix } = service;
+  const e = byId.get('V083');
+  const p = byId.get('C001');
+
+  test('all original cards pass validation and start outside the export', () => {
+    for (const card of ipaDataset) {
+      const r = initialReview(card);
+      assert.equal(hasWork(r),false);
+      assert.deepEqual(plain(problems(card,r.draft)),[],card.id);
+    }
+    assert.equal(JSON.parse(exportReviews(ipaDataset,{})).changes.length,0);
+  });
+  test('removing inherited variety labels preserves notes, audio and custom edits on both example positions', () => {
+    const { service: audio } = audioHarness();
+    for (const [id, index] of [['V083',1],['C039',0],['V102',0]]) {
+      const card = byId.get(id);
+      const key = reviewPrefix + id;
+      const original = initialReview(card).original;
+      const example = original.examples[index];
+      assert.equal(example.variety, undefined);
+      example.variety = 'Standard ' + example.language;
+      const record = {original, draft:plain(original), status:'approved', note:'Keep this note'};
+      const raw = JSON.stringify(record);
+      memory.set(key,raw);
+      const r = loadReviews([card]).entries[id];
+      assert.equal(r.status,'approved');
+      assert.equal(r.note, record.note);
+      assert.equal(changed(r), false);
+      assert.equal(r.draft.examples[index].variety, undefined);
+      assert.equal(audio.wordRecordingFor(r.draft.examples[index]),card.examples[index].recording);
+      assert.equal(memory.get(key),raw);
+      record.draft.examples[index].variety = 'Regional variety';
+      record.draft.pronunciationTip = 'Author edit';
+      record.status = 'pending';
+      memory.set(key,JSON.stringify(record));
+      assert.deepEqual(plain(loadReviews([card]).entries[id].draft),record.draft);
+      const shortened = initialReview(card).draft;
+      memory.set(key,JSON.stringify({original,draft:shortened,status:'pending',note:''}));
+      assert.equal(loadReviews([card]).entries[id], undefined);
+      memory.delete(key);
+    }
+  });
+  test('merged reviews pick up source formatting and added examples without writing over drafts', () => {
+    const original = {...initialReview(p).original, pronunciationTip:'Old tip',tipIPA:['[p]']};
+    const draft = {...original, pronunciationTip:p.pronunciationTip};
+    const key = reviewPrefix+p.id;
+    const raw = JSON.stringify({original,draft,note:'Saved note',status:'pending'});
+    memory.set(key,raw);
+    const entry = loadReviews([p]).entries[p.id];
+    assert.deepEqual(plain(entry.draft.tipIPA),plain(p.tipIPA));
+    assert.equal(entry.note,'Saved note');
+    assert.equal(memory.get(key),raw);
+    memory.set(key,JSON.stringify({original,draft:{...draft,tipIPA:['[s]']},note:'',status:'pending'}));
+    assert.deepEqual(plain(loadReviews([p]).entries[p.id].draft.tipIPA),['[s]']);
+    memory.delete(key);
+    const card = byId.get('D109');
+    const single = initialReview(card).original;
+    single.examples = single.examples.slice(0,1);
+    const old = {...single,examples:[{...single.examples[0],language:'British English'}]};
+    const k = reviewPrefix + card.id;
+    memory.set(k,JSON.stringify({original:old,draft:single,note:'',status:'pending'}));
+    assert.deepEqual(plain(loadReviews([card]).entries[card.id].draft.examples.map(e=>e.word)),['pin','pat']);
+    memory.delete(k);
+  });
+  test('saved reviews pick up bed without losing notes, tip edits or custom examples', () => {
+    for (const [id, ipa] of [['V083','/pet/'],['V085','/pɛt/']]) {
+      const card = byId.get(id);
+      const key = reviewPrefix + id;
+      const original = initialReview(card).original;
+      original.examples[0] = {...original.examples[0], word:'pet', ipa, meaning:'pet'};
+      const saved = {original, draft:{...original, pronunciationTip:'Edited tip'}, status:'approved', note:'My note'};
+      const raw = JSON.stringify(saved);
+      memory.set(key,raw);
+      const r = loadReviews([card]).entries[id];
+      assert.equal(r.status,'pending');
+      assert.equal(r.draft.pronunciationTip,'Edited tip');
+      assert.equal(r.note,'My note');
+      assert.equal(r.draft.examples[0].word,'bed');
+      assert.equal(r.draft.examples[0].recording,undefined);
+      assert.equal(memory.get(key),raw);
+      const custom=JSON.parse(raw);
+      custom.draft.examples[0].meaning='my own gloss';
+      memory.set(key,JSON.stringify(custom));
+      assert.deepEqual(plain(loadReviews([card]).entries[id].draft.examples),custom.draft.examples);
+      memory.delete(key);
+    }
+  });
+  test('a saved Cantonese draft can display both notations without overwriting the saved edit', () => {
+    const card = byId.get('D148');
+    const key = reviewPrefix + card.id;
+    const original = initialReview(card).original;
+    const old = { ...original.examples[0], language:'Chinese', variety:'Hong Kong Cantonese', ipa:'/siː˥/', phonetic:'[si̋ː]', alternativeIPA: undefined };
+    original.examples = [old];
+    const edit = { ...old, language:'Cantonese Chinese', variety:undefined, phonetic:undefined };
+    const raw = JSON.stringify({original, draft:{ ...original, pronunciationTip:'My tip', examples:[edit] }, note:'mine',status:'pending'});
+    memory.set(key, raw);
+    const {draft, note} = loadReviews([card]).entries[card.id];
+    assert.equal(draft.pronunciationTip, 'My tip');
+    assert.equal(note, 'mine');
+    assert.equal(draft.examples[0].language, 'Cantonese Chinese');
+    assert.equal(draft.examples[0].alternativeIPA, '/siː˥/');
+    assert.equal(memory.get(key), raw);
+    const custom = JSON.parse(raw);
+    custom.draft.examples[0].ipa = '/siː˥˧/';
+    memory.set(key, JSON.stringify(custom));
+    assert.equal(loadReviews([card]).entries[card.id].draft.examples[0].ipa, '/siː˥˧/');
+    memory.delete(key);
+  });
+  test('changes and decisions survive a reload without changing a card or a neighbouring draft', () => {
+    const original = JSON.stringify(e);
+    const pending = revise({...initialReview(e),status:'approved'},{pronunciationTip:'Try [e].',tipIPA:['[e]']});
+    assert.equal(pending.status,'pending');
+    const draft = {...pending,note:'é ◌̩ ɡ',status:'revision'};
+    storeReview(e.id,draft);
+    storeReview(p.id,{...initialReview(p),status:'approved'});
+    const {entries,errors} = loadReviews(ipaDataset);
+    assert.equal(errors.length,0);
+    assert.deepEqual(plain(entries[e.id]),plain(draft));
+    assert.equal(changed(entries[e.id]),true);
+    const {changes,version} = JSON.parse(exportReviews(ipaDataset,entries));
+    assert.equal(version,VERSION);
+    assert.equal(changes.length,2);
+    const record = changes.find(x=>x.id===e.id);
+    assert.equal(record.original.pronunciationTip,e.pronunciationTip);
+    assert.equal(record.note,draft.note);
+    assert.equal(record.draft.pronunciationTip,'Try [e].');
+    assert.equal(record.status,'Needs revision');
+    assert.equal(changes.find(x=>x.id===p.id).status,'Approved');
+    assert.equal(JSON.stringify(e),original);
+    assert.ok([...memory.keys()].every(k=>k.startsWith(reviewPrefix)));
+    storeReview(e.id,initialReview(e));
+    assert.equal(loadReviews(ipaDataset).entries[e.id],undefined);
+    assert.equal(loadReviews(ipaDataset).entries[p.id].status,'approved');
+  });
+  test('keeps incomplete drafts, identifies invalid sources and protects earlier records', () => {
+    const incomplete = revise(initialReview(e),{examples:[{...e.examples[0],ipa:'',source:'https://'}]});
+    storeReview(e.id,incomplete);
+    const bad = problems(e,loadReviews([e]).entries[e.id].draft);
+    assert.ok(bad.some(s=>s.includes('broad IPA')));
+    assert.ok(bad.some(s=>s.includes('HTTPS')));
+    assert.ok(bad.some(s=>s.includes('target')));
+    for (const link of ['javascript:alert(1)','http://example.com','https://name:pw@example.org','']) assert.equal(sourceUrl(link),null);
+    assert.equal(sourceUrl('https://example.org/ə').hostname,'example.org');
+    assert.ok(problems(e,{...incomplete.draft,examples:[]}).length);
+    assert.ok(problems(e,{...incomplete.draft,examples:[{...e.examples[0],alternativeIPA:'[pet]'}]}).length);
+    assert.ok(problems(e,{...incomplete.draft,examples:[{...e.examples[0],phoneticLabel:'Compare'}]}).length);
+    assert.equal(loadReviews([{...p,pronunciationTip:'New source wording'}]).entries[p.id].status,'pending');
+    memory.set(reviewPrefix + e.id,'{broken');
+    const restored = loadReviews(ipaDataset);
+    assert.deepEqual(plain(restored.errors),[e.id]);
+    assert.equal(restored.entries[p.id].status,'approved');
+    assert.equal(memory.get(reviewPrefix+e.id),'{broken');
+  });
+  test('the review page stays in development and editor contents never go into chart or study', () => {
+    assert.match(readSource('index.tsx'),/import.meta.env.DEV && .*pronunciation-review/);
+    assert.match(readSource('index.html'),/if \(!new URLSearchParams\(location.search\).has\('pronunciation-review'\)\)/);
+    for(const path of ['components/IPAChart.tsx','components/Flashcard.tsx','components/FoldedCard.tsx','App.tsx'])
+      assert.doesNotMatch(readSource(path),/pronunciationReview|reviewPrefix/);
+    const markup = render(load('components/PronunciationReview.tsx').default,{});
+    assert.match(markup, /review-page style-tag/);
+    assert.match(markup, /data-layout="indent"/);
+    for (const title of ['Indented','Left aligned','Centred','Inline']) assert.ok(markup.includes(title));
+    for (const title of ['Export changes','Muted text','Outlined label','Caption line','Needs revision','Bold text','Approve','With word audio','Missing word audio'])
+      assert.ok(markup.includes(title));
+    assert.equal((markup.match(/<article /g)||[]).length,172);
+  });
+  test('each English example has both dictionary lookups and retains its own evidence and recording credit', () => {
+    const markup = render(load('components/PronunciationReview.tsx').default, {});
+    const articles = [...markup.matchAll(/<article [^>]*aria-label="([^"]+)"[^>]*>([\s\S]*?)<\/article>/g)];
+    assert.equal(articles.length, ipaDataset.length);
+    for (const [, id, html] of articles) {
+      const examples = byId.get(id).examples;
+      const rows = [...html.matchAll(/<li class="mt-1">([\s\S]*?)<\/li>/g)];
+      assert.equal(rows.length, examples.length, id);
+      examples.forEach((e,i) => {
+        const row = rows[i][1];
+        if (!['English','British English'].includes(e.language)) return;
+        const key = e.word.toLowerCase().replace(/[!?.]+$/, '');
+        const links = [...row.matchAll(/href="([^"]+)"/g)].map(m=>m[1]);
+        for (const href of new Set([e.source, 'https://dictionary.cambridge.org/pronunciation/english/' + key,
+          'https://en.wiktionary.org/wiki/' + key + '#English'])) {
+          assert.equal(links.filter(url=>url===href).length, 1, id + ' ' + href);
+        }
+        assert.equal(links.some(url=>url.includes('audio/words/credits.html#')), !!e.recording, id);
+      });
     }
   });
 });
@@ -1101,7 +2164,7 @@ describe('Heart reactions and surprise timing', () => {
     const reactions = elements(tree).filter(element => element.props.className === 'likes-widget__reaction-count');
     assert.deepEqual(reactions.map(element => element.props.children.join('').replace(/\D/g, '')), Array.from({ length: 10 }, (_, index) => String(191 + index)));
     assert.ok(scheduled.size > 0);
-    for (const cleanup of cleanups) cleanup();
+    for (const cleanup of cleanups) cleanup?.();
     client.stop();
     assert.equal(scheduled.size, 0);
     assert.equal(listeners.size, 0);
@@ -1145,9 +2208,14 @@ describe('Read-only production configuration checks', () => {
       '@vitejs/plugin-react': () => ({ name: 'test-react-plugin' }),
       'vite-plugin-pwa': { VitePWA: options => ({ name: 'test-pwa-plugin', options }) },
     } })('vite.config.ts').default;
-    assert.equal(JSON.parse(readSource('package.json')).version, VERSION);
+    const lock = JSON.parse(readSource('package-lock.json'));
+    assert.equal(lock.version, VERSION);
+    assert.equal(lock.packages[''].version, VERSION);
+    assert.ok(readSource('README.md').includes('v'+VERSION));
+    assert.ok(readSource('CHANGELOG.md').includes('## '+VERSION+' '));
     assert.equal(JSON.parse(config.define.__APP_VERSION__), VERSION);
     assert.deepEqual(JSON.parse(config.define.__BUNDLED_AUDIO_FILES__), audioFilenames);
+    assert.deepEqual(JSON.parse(config.define.__BUNDLED_WORD_FILES__), wordFilenames);
     assert.equal(config.base, './');
     assert.equal(config.build.outDir, 'dist');
     const { options } = config.plugins.find(plugin => plugin.name === 'test-pwa-plugin');
@@ -1160,7 +2228,7 @@ describe('Read-only production configuration checks', () => {
     const rule = options.workbox.runtimeCaching.find(item => item.urlPattern.test('/IPA_flashcard/audio/C083.mp3'));
     assert.ok(rule, 'New consonant names must match the audio cache rule');
     assert.equal(rule.handler, 'CacheFirst');
-    assert.ok(rule.options.expiration.maxEntries >= audioFilenames.length);
+    assert.ok(rule.options.expiration.maxEntries >= audioFilenames.length + wordFilenames.length);
     assert.ok(options.workbox.runtimeCaching.some(item => item.urlPattern.test('/IPA_flashcard/fonts/DoulosSIL-Regular.woff2')));
   });
 });

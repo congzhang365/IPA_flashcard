@@ -1,0 +1,47 @@
+.study-note {color:#315963;background:#edf8f8;font-size:11px;line-height:1.55;border:1px solid #c9e5e6;padding:12px;border-radius:14px}
+.backup-buttons {display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-top:9px}
+.backup-buttons button {display:flex; align-items:center; justify-content:center; gap:5px; font-size:10.5px; font-weight:700; color:#235c63; background:white; border-radius:9px; min-height:37px; padding:5px; border:1px solid #c9e5e6; line-height:1.3}
+.backup-buttons button:hover {border-color:#64a8ad}
+.study-note [role=alert] {color:#983722;margin-top:7px}
+.study-profile {width:min(410px, 94vw); margin:auto; max-height:90dvh; padding:0; color:#263750; border:none; background:#fff; border-radius:26px; box-shadow:0 30px 60px #0f172a2e; overscroll-behavior:contain}
+.study-profile::backdrop {background:#12223866;backdrop-filter:blur(6px)}
+.study-profile header {display:flex; position:sticky; top:0; z-index:3; background:white; align-items:center; justify-content:space-between; padding:15px 20px 10px}
+.study-profile h2 {font-size:19px; font-weight:800; letter-spacing:-.035em}
+.study-profile header button {padding:9px; border-radius:50%; background:#f1f5f9; color:#536278}
+.profile-content {padding:0 20px 20px; font-size:12px}
+.profile-hero {display:flex; align-items:center; gap:17px; border-radius:21px; background:linear-gradient(120deg,#e2f4f3,#f4fbfb 60%,#fff0e9); padding:11px 14px}
+.profile-hero .jar-art {width:28%; max-width:98px}
+.profile-hero small {text-transform:uppercase; letter-spacing:.12em; font-weight:800; color:#356267}
+.profile-hero strong {display:flex; gap:6px; align-items:center; font-size:30px; font-weight:800; line-height:1.23}
+.profile-hero p {color:#49576c;font-size:11px;margin:3px 0}
+.profile-stats {display:grid; grid-template-columns:repeat(3,1fr); margin:17px 0; color:#526379; font-size:11px; text-align:center}
+.profile-stats span+span {border-left:1px solid #dde6ec}
+.profile-stats b {display:block; font-size:16px; color:#293c54}
+.profile-tabs {display:flex; background:#eff4f8; padding:4px; border-radius:15px; margin-bottom:14px}
+.profile-tabs button {flex:1; padding:8px 2px; border-radius:12px; font-weight:700; color:#536278}
+.profile-tabs [aria-pressed=true] {background:white; color:#993a25; box-shadow:0 1px 5px #10203015}
+.profile-entry {width:100%; padding:10px; display:flex; align-items:center; text-align:left; gap:12px; font-size:11px; color:#55647a; border-bottom:1px solid #eff3f6}
+.profile-entry.chart-link {color:#285c62; background:#eff9f8; border-radius:14px; padding:12px}
+.profile-entry:hover:enabled {background:#f4f8fa; border-radius:12px}
+.profile-badges i {font-size:21px; width:27px; line-height:1.35; font-style:normal; text-align:center}
+.profile-entry span {flex:1}
+.profile-entry b,.profile-badges b {display:block; color:#263750; font-size:12.5px}
+.profile-badges [data-earned=false] i {filter:grayscale(1); opacity:.56}
+.profile-tip {color:#546579; font-size:11px; line-height:1.6; margin:12px 0 5px}
+.profile-badges,.profile-jars {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; margin-top:10px}
+.profile-badges>div,.profile-jars button {padding:10px 7px; border:1px solid #e4eaf0; border-radius:15px; text-align:center; font-size:10.5px; color:#526379}
+.profile-badges [data-earned=true],.profile-jars [aria-pressed=true] {background:#fff4ee; border-color:#fc987f}
+.profile-badges small {display:block; font-size:10px; font-weight:700; margin-top:4px}
+.profile-jars {grid-template-columns:repeat(4,minmax(0,1fr));margin-top:6px}
+.jar-group {display:flex;justify-content:space-between;align-items:center;color:#263750;font-weight:800;margin-top:12px;font-size:12px}
+.jar-group span {color:#26686c;font-size:11px;font-weight:650}
+.profile-badges [data-secret=true] {border-style:dashed;background:#f7fafc}
+.profile-badges [data-secret=true] i {display:inline-grid;place-items:center;width:25px;height:25px;border-radius:50%;background:#e4e9f3;font-size:15px;font-weight:900;color:#637797;opacity:1;filter:none}
+.profile-badges>div {display:flex;flex-direction:column;align-items:center;justify-content:space-between;gap:3px}
+.profile-jars .jar-art {margin:0 auto; width:min(100%,60px)}
+.profile-jars button {scroll-margin-block:66px 64px}
+.profile-jars b {display:block; color:#273a4b; font-size:11px}
+.profile-apply {width:100%; background:#233349; color:white; padding:11px; border-radius:12px; font-weight:700; margin-top:14px;position:sticky;bottom:6px;z-index:1}
+.profile-apply:disabled {background:#f1f5f9; color:#526379}
+.study-profile button:focus-visible,.study-note button:focus-visible,.jar-strip:focus-visible {outline:2px solid #167582;outline-offset:2px}
+@media(max-width:385px){.profile-content{padding:0 11px 15px}.profile-hero{gap:10px}.profile-jars{gap:4px}.profile-jars button{padding:7px 2px;font-size:9px}.profile-jars b{font-size:10px}.profile-badges b{font-size:11px}}

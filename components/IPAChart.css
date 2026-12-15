@@ -19,6 +19,17 @@
 .ipa-chart__eyebrow { color: var(--chart-coral-dark); font-size: 11px; font-weight: 800; letter-spacing: .13em; text-transform: uppercase; }
 .ipa-chart__intro h1 { margin: 4px 0 8px; font-size: clamp(26px, 4vw, 34px); font-weight: 800; line-height: 1.15; }
 .ipa-chart__intro p { max-width: 700px; margin: 0; font-size: 14px; line-height: 1.65; color: var(--chart-muted); }
+.ipa-mastery { display:flex; flex-wrap:wrap; align-items:center; gap:6px; font-size:11px; font-weight:700; margin-top:12px }
+.ipa-mastery button { background:#edf7f7; color:#205e63; border:1px solid #a1ced1; padding:9px 12px; border-radius:12px }
+.ipa-mastery button[aria-pressed=true] { background:#235c63; color:white }
+.ipa-mastery span { padding:6px 8px; border-radius:10px; background:var(--level-bg) }
+.ipa-chart [data-mastery="new"] { --level-bg:#eef2f6 }
+.ipa-chart [data-mastery="practice"] { --level-bg:#ffd4c8 }
+.ipa-chart [data-mastery="learning"] { --level-bg:#fff1b5 }
+.ipa-chart [data-mastery="mastered"] { --level-bg:#bce8e5 }
+.ipa-chart [data-mastery="secure"] { --level-bg:#ffe29a }
+.ipa-chart .ipa-chart__sound[data-mastery]:not([aria-pressed=true]) { background:var(--level-bg) }
+.ipa-chart .ipa-chart__sound[data-mastery]::before { content:attr(data-mark); position:absolute; top:1px; right:2px; font:700 9px/1.1 Inter,sans-serif; color:#355064 }
 
 .ipa-chart__tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; max-width: 680px; padding: 4px; margin-bottom: 22px; border: 1px solid var(--chart-line); border-radius: 16px; background: #f3f7fa; }
 .ipa-chart__tabs button { min-width: 0; min-height: 44px; padding: 9px 12px; border: 0; border-radius: 12px; background: transparent; color: #4b6174; font-size: 13px; font-weight: 750; line-height: 1.25; cursor: pointer; }

@@ -1,4 +1,6 @@
-# Pronunciation content review for IPA365 Flashcards
+# Archived pronunciation review for IPA365 Flashcards
+
+> This is the preview.2 snapshot. Its quotations and example counts are historical. For current text and references, [open the local review](http://127.0.0.1:5174/?pronunciation-review=1). Make edits only in [data/ipaData.ts](data/ipaData.ts).
 
 Updated **31 October 2026** against **v1.1.0-preview.2**. Each entry below identifies the exact symbol and full label, quotes the complete tip currently displayed by the app, and places its proposed change or example decision immediately beneath it. **No pronunciation corrections have been applied.**
 

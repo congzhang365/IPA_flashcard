@@ -1,0 +1,99 @@
+:root {--half-star:#8050df}
+.half-credit {color:var(--half-star); font-weight:800}
+.half-icon {display:inline-block; position:relative; color:white; -webkit-text-stroke:1px var(--half-star)}
+.half-icon:before {content:"★"; position:absolute; inset:0; color:var(--half-star); clip-path:inset(0 50% 0 0)}
+.whole-icon {color:#efa91b}
+.jar-strip {
+  width:100%; margin:9px 0 0; padding:3px 11px 3px 7px; display:flex; gap:9px;
+  align-items:center; text-align:left; color:#475569; background:white;
+  position:relative; isolation:isolate; scroll-margin-top:32px;
+  border:1px solid #d5ebeb; border-radius:18px; box-shadow:0 4px 10px #1d39490c,0 2px 4px #1d394907;
+}
+.jar-strip:hover { border-color:#82bec1 }
+/* Clip only the water. Stars and award animations can rise above the button. */
+.jar-water {position:absolute;inset:0;width:100%;height:100%;z-index:-1;border-radius:17px;overflow:hidden;pointer-events:none}
+.jar-water-level,.jar-water-surface {transform-origin:0 0;transition:transform .35s ease}
+.jar-wave-near {animation:jar-wave-near 3s linear infinite paused}
+.jar-wave-far {animation:jar-wave-far 4.8s linear infinite paused}
+.jar-water[data-moving=true] :is(.jar-wave-near,.jar-wave-far) {animation-play-state:running}
+@keyframes jar-wave-near {to{transform:translateX(-180px)}}
+@keyframes jar-wave-far {from{transform:translateX(-240px)}to{transform:translateX(0)}}
+.study-key-card {height:clamp(426px, calc(100dvh - 346px), 540px)}
+.study-key-card .study-face {padding:26px 18px 15px}
+.study-key-card:not(.has-notes) .study-face>div:first-child {min-height:0;overflow-y:auto}
+.study-key-card .study-face>div:first-child>div {margin-block:auto}
+.study-key-card .study-face>div:first-child>.text-2xl {font-size:clamp(17px,5vw,22px);line-height:1.27;padding:0 4px}
+.study-key-card .study-answer {margin-top:10px;gap:8px}
+.study-key-card .study-answer input,.study-key-card .study-answer button[type=submit] {padding-block:9px}
+@media(max-width:380px) {
+  .study-header {padding-inline:0!important}
+  .study-header h1 {font-size:clamp(13px,4.5vw,16px)!important;white-space:nowrap}
+  .study-header button {padding:8px!important}
+  .study-header img {width:29px!important;height:29px!important}
+  .study-focus {padding-inline:0!important}
+  .study-focus .study-categories button {font-size:9px;letter-spacing:0;flex:auto}
+  .study-key-card .study-face {padding-inline:12px}
+  .study-answer button[type=button]:not(.ipa-font) {font-size:8px;letter-spacing:0}
+}
+@media(max-height:790px) {
+  .study-header {margin-bottom:6px!important}
+  .study-focus {margin-bottom:9px!important}
+  .study-focus .study-categories {padding-block:2px}
+  .study-focus .study-categories button {padding-block:6px}
+  .study-key-card {height:clamp(398px,calc(100dvh - 324px),450px)}
+  .study-key-card .study-face>div:first-child>.text-2xl {font-size:18px}
+  .study-key-card .study-answer input,.study-key-card .study-answer button[type=submit] {padding-block:7px}
+  .study-key-card .study-answer .grid {max-height:104px}
+  .study-key-card .study-answer {margin-top:6px;gap:6px}
+}
+.jar-art { position:relative; width:72px; aspect-ratio:88/82; flex:none; isolation:isolate; pointer-events:none }
+.jar-art[data-stage="2"]>svg {filter:drop-shadow(0 1px 4px #82bec194)}
+.jar-art:is([data-stage="3"],[data-stage="4"])>svg {filter:drop-shadow(0 1px 4px #ffb22477)}
+.jar-meta {display:grid; min-width:0; gap:4px; flex:1}
+.jar-head,.jar-sub {display:flex; justify-content:space-between; align-items:center; gap:3px; flex-wrap:wrap}
+.jar-head {font-size:10px; letter-spacing:.13em; font-weight:800; text-transform:uppercase; color:#28585f}
+.jar-head strong {font-size:17px; line-height:1.25; color:#a35a0f; letter-spacing:0}
+.jar-sub {font-size:10.5px; font-weight:600; line-height:1.35}
+.jar-track {border-radius:8px; height:5px; background:#e5ebef; overflow:hidden}
+.jar-track span {display:block; background:#55a8ac; height:100%; border-radius:inherit; transition:width .35s}
+.jar-fx {position:absolute; inset:0; font-size:20px; text-align:center; pointer-events:none}
+.jar-fx i,.jar-sky {position:absolute; font-style:normal; animation-fill-mode:both}
+.jar-shoot,.jar-flash {top:0; left:50%; margin-left:-.5em; color:#ffbf22; text-shadow:0 0 3px #bc680b; animation:jar-drop .91s ease-in both}
+.jar-half,.jar-other {color:var(--half-star);text-shadow:0 0 2px #6734ab}
+.jar-half {clip-path:inset(0 0 0 50%)}
+.jar-other {clip-path:inset(0 50% 0 0); animation-name:jar-join}
+.jar-flash {animation:jar-blink .8s .56s both}
+.jar-spark {top:40%; font-size:.85em; animation:jar-rise 1.3s ease-out both}
+.jar-art[data-effect="meteor"] .jar-spark {animation-name:jar-meteor}
+.jar-art[data-effect="fireworks"] .jar-spark {animation-name:jar-burst;top:15%;font-size:1em}
+.jar-art[data-effect="fireworks"] .jar-spark:nth-child(odd) {top:45%}
+@keyframes jar-burst {0% {opacity:0;left:45%;top:72%;transform:scale(.3)} 25% {opacity:1;left:45%;top:20%;transform:scale(.5)} 58% {opacity:1;transform:translateY(-1em) scale(1.15)} 100% {opacity:0;transform:translateY(.3em) scale(.6)}}
+.jar-art[data-effect="whirl"] .jar-stars {transform-origin:44px 48px; animation:jar-swirl 1.1s ease both}
+.jar-art[data-effect="bounce"] .jar-lid {transform-origin:44px 20px;animation:jar-lift 1.25s ease both}
+.jar-art[data-effect="wave"] .jar-grain {animation:jar-hop .7s ease-in-out both}
+.jar-echo {position:absolute;inset:0;width:100%;height:100%}
+.jar-echo path {transform-origin:center;transform-box:fill-box;animation:jar-signal .95s both}
+.jar-ring {transform-origin:44px 50px;animation:jar-rings 1.05s ease-out both}
+.jar-orbit {position:absolute;inset:5%;animation:jar-revolve 1.75s ease-in-out both}
+.jar-orbit b {position:absolute;font-size:15px;line-height:1;color:#d97707;text-shadow:0 0 2px white}
+.jar-orbit b:first-child {left:40%;top:-2px}
+.jar-orbit b:nth-child(2) {left:-1px;bottom:7px;color:#248487}
+.jar-orbit b:last-child {right:-1px;bottom:7px;color:#ca5631}
+@keyframes jar-rings {0%{opacity:0;transform:scale(.04)}25%{opacity:1}100%{opacity:0;transform:scale(1.15)}}
+@keyframes jar-signal {0%,100%{opacity:0;transform:scaleY(.08)}35%,70%{opacity:1;transform:scaleY(1)}52%{transform:scaleY(.4)}}
+@keyframes jar-revolve {0%{opacity:0;transform:scale(.15) rotate(-50deg)}24%,65%{opacity:1}50%{transform:scale(1.1) rotate(200deg)}100%{opacity:0;transform:scale(.15) rotate(440deg)}}
+@keyframes jar-lift {0%,100%{transform:translateY(0)}27%{transform:translateY(-10px) rotate(-8deg)}48%{transform:translateY(2px)}62%{transform:translateY(-5px) rotate(6deg)}77%{transform:translateY(1px)}91%{transform:translateY(-2px)}}
+@keyframes jar-hop {0%,100%{translate:0 0}43%{translate:0 -9px}72%{translate:0 1px}85%{translate:0 -2px}}
+.jar-sky {width:106%; top:0; left:-1%; overflow:visible; animation:jar-visit 1.8s both}
+@keyframes jar-drop {0% {transform:translate(2em,-1.3em) rotate(100deg);opacity:0} 26% {transform:translate(0,-.8em);opacity:1} 65% {transform:translateY(1.6em)} 80% {transform:translateY(1.15em)} 100% {transform:translateY(1.8em) scale(.35);opacity:0}}
+@keyframes jar-join {0% {transform:translate(-1em,1.6em);opacity:0} 45%,65% {transform:translateY(1.6em);opacity:1} 100% {transform:translateY(1.6em);opacity:0}}
+@keyframes jar-blink {0%,100% {transform:translateY(1.4em) scale(.5);opacity:0} 48% {transform:translateY(1em) scale(1.8);opacity:1}}
+@keyframes jar-swirl {50% {transform:scale(.55) rotate(180deg)} 100% {transform:rotate(360deg)}}
+@keyframes jar-visit {0%,100% {opacity:0; transform:translateY(.3em) scale(.6)} 30%,70% {opacity:1;transform:translateY(-.6em)}}
+@keyframes jar-rise {0% {opacity:0; transform:scale(.4)} 30% {opacity:1} 100% {opacity:0;transform:translateY(-3em)}}
+@keyframes jar-meteor {0% {opacity:0;transform:translate(2em,-2em)} 30% {opacity:1} 100% {transform:translate(-.3em,1em);opacity:0}}
+@media(max-width:370px) {.jar-strip {gap:5px;padding-right:6px} .jar-sub{font-size:9px} .jar-art{width:64px}}
+@media(prefers-reduced-motion:reduce){
+  .jar-water *,.jar-track span,.jar-art *,.queue-party * {animation:none!important;transition:none!important}
+  .jar-fx,.jar-ring,.queue-party .confetti {display:none}
+}

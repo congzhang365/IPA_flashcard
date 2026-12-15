@@ -2,7 +2,7 @@ import React from 'react';
 import { IPAFeature, IPACardData, LearningStatus } from '../types';
 import { CheckCircle, XCircle, HelpCircle, Check, X } from 'lucide-react';
 import { AudioButton } from './AudioButton';
-import { IPAKeyboard, KeyboardGroup } from './IPAKKeyboard';
+import { IPAKeyboard, KeyboardGroup, symbolInputProps } from './IPAKKeyboard';
 import { DiacriticExample } from './DiacriticExample';
 import { PronunciationContent, PronunciationLabel } from './PronunciationContent';
 
@@ -31,12 +31,7 @@ const FeatureContent: React.FC<{ feature: IPAFeature; data: IPACardData }> = ({ 
     case IPAFeature.LABEL:
       return <div className="text-2xl font-semibold text-slate-700 text-center px-4 leading-snug"><PronunciationLabel card={data} /></div>;
     case IPAFeature.EXAMPLES:
-      return (
-        <div className="flex max-h-[230px] w-full flex-col items-center gap-2 overflow-y-auto px-1">
-          <span className="text-sm uppercase tracking-widest text-slate-400 mb-2 font-bold">Examples</span>
-          <PronunciationContent card={data} compact />
-        </div>
-      );
+      return <PronunciationContent card={data} />;
     case IPAFeature.SOUND:
       return <AudioButton data={data} />;
     default:
@@ -48,7 +43,14 @@ export const Flashcard: React.FC<FlashcardProps> = ({
   data, promptFeature, maskedFeature, isFlipped, onFlip, isQuiz, userInput, setUserInput, feedback, onSubmit, keyboardGroup, onKeyboardGroupChange, onMarkStatus 
 }) => {
   const inputRef = React.useRef<HTMLInputElement | null>(null);
+  const showingNotes = promptFeature === IPAFeature.EXAMPLES;
+  const hasNotes = showingNotes || maskedFeature === IPAFeature.EXAMPLES;
   const hasKeyboard = isQuiz && maskedFeature === IPAFeature.SYMBOL;
+  React.useEffect(() => {
+    if (isQuiz && !isFlipped && window.matchMedia('(pointer:fine)').matches && !document.querySelector('dialog[open]')) {
+      inputRef.current?.focus({preventScroll:true});
+    }
+  }, [isQuiz, isFlipped]);
   const handleQuizSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     e.stopPropagation();
@@ -56,21 +58,22 @@ export const Flashcard: React.FC<FlashcardProps> = ({
   };
 
   return (
-    <div className={`w-full max-w-sm ${hasKeyboard ? 'h-[clamp(480px,calc(100dvh-300px),620px)]' : 'h-[390px]'} perspective-1000 cursor-pointer`} onClick={onFlip}>
+    <div className={`w-full max-w-sm ${hasNotes ? 'notes-flip' : hasKeyboard ? 'h-full' : 'h-[390px]'} perspective-1000 cursor-pointer`} onClick={onFlip}>
       <div className={`relative w-full h-full transition-transform duration-300 preserve-3d ${isFlipped ? 'rotate-y-180' : ''}`}>
         
         {/* Front */}
-        <div className="absolute inset-0 bg-white rounded-3xl shadow-xl flex flex-col items-center justify-center border border-slate-100 backface-hidden p-6">
-          <div className="flex-grow flex items-center justify-center w-full">
+        <div inert={isFlipped} aria-hidden={isFlipped} className="study-face absolute inset-0 bg-white rounded-3xl shadow-xl flex flex-col items-center justify-center border border-slate-100 backface-hidden p-6">
+          <div className={`flex-grow flex items-center justify-center w-full ${showingNotes ? 'notes-prompt' : ''}`}>
             <FeatureContent feature={promptFeature} data={data} />
           </div>
           
           {isQuiz && !isFlipped && (
-            <div className="w-full mt-4 flex flex-col items-center gap-4 animate-in fade-in slide-in-from-bottom-2" onClick={(e) => e.stopPropagation()}>
-              <h3 className="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em]">Identify {maskedFeature === IPAFeature.EXAMPLES ? 'examples' : maskedFeature}</h3>
+            <div className="study-answer w-full mt-4 flex flex-col items-center gap-4 animate-in fade-in slide-in-from-bottom-2" onClick={(e) => e.stopPropagation()}>
+              <h3 className="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em]">Identify {maskedFeature}</h3>
               <form onSubmit={handleQuizSubmit} className="w-full flex flex-col gap-2">
                 <input
-                  autoFocus
+                  aria-label="Quiz answer"
+                  {...symbolInputProps(hasKeyboard)}
                   ref={inputRef}
                   type="text"
                   value={userInput}
@@ -92,11 +95,11 @@ export const Flashcard: React.FC<FlashcardProps> = ({
             </div>
           )}
 
-          <div className="absolute top-4 right-6 text-slate-300/80 text-[10px] font-black uppercase tracking-wider">{promptFeature === IPAFeature.EXAMPLES ? 'E.g.' : promptFeature}</div>
+          {promptFeature !== IPAFeature.EXAMPLES && <div className="absolute top-4 right-6 text-slate-300/80 text-[10px] font-black uppercase tracking-wider">{promptFeature}</div>}
         </div>
 
         {/* Back */}
-        <div className="absolute inset-0 bg-white rounded-3xl shadow-xl flex flex-col items-center justify-center border border-slate-100 backface-hidden rotate-y-180 p-6">
+        <div inert={!isFlipped} aria-hidden={!isFlipped} className="absolute inset-0 bg-white rounded-3xl shadow-xl flex flex-col items-center justify-center border border-slate-100 backface-hidden rotate-y-180 p-6">
           <div className="mb-4">
             {feedback === 'correct' && (
               <div className="text-green-500 flex items-center gap-2 font-black text-xs tracking-widest animate-bounce">
@@ -109,8 +112,8 @@ export const Flashcard: React.FC<FlashcardProps> = ({
               </div>
             )}
             {feedback === 'partial' && (
-              <div className="text-violet-500 flex items-center gap-2 font-black text-xs tracking-widest">
-                <HelpCircle className="w-5 h-5" /> HALF POINT
+              <div className="half-credit flex items-center gap-2 text-xs tracking-widest">
+                <span className="half-icon text-xl" aria-hidden>★</span> HALF STAR
               </div>
             )}
           </div>
@@ -120,7 +123,7 @@ export const Flashcard: React.FC<FlashcardProps> = ({
           </div>
 
           {onMarkStatus && isFlipped && (
-            <div className="flex gap-4 mt-8 w-full justify-center" onClick={(e) => e.stopPropagation()}>
+            <div className="card-ratings flex gap-2 sm:gap-4 mt-8 w-full justify-center" onClick={(e) => e.stopPropagation()}>
               <button 
                 onClick={() => onMarkStatus(LearningStatus.NO)}
                 className="p-4 bg-red-50 text-red-500 rounded-2xl hover:bg-red-100 transition-all active:scale-90 flex flex-col items-center gap-1 min-w-[70px]"
@@ -145,7 +148,7 @@ export const Flashcard: React.FC<FlashcardProps> = ({
             </div>
           )}
           
-          <div className="absolute top-4 right-6 text-slate-300/80 text-[10px] font-black uppercase tracking-wider">{maskedFeature === IPAFeature.EXAMPLES ? 'E.g.' : maskedFeature}</div>
+          {maskedFeature !== IPAFeature.EXAMPLES && <div className="absolute top-4 right-6 text-slate-300/80 text-[10px] font-black uppercase tracking-wider">{maskedFeature}</div>}
         </div>
 
       </div>

@@ -17,32 +17,29 @@ export interface IPACardData {
   id: string;
   symbol: string;
   label: string;
-  pronunciationTip?: string;
-  words?: Array<string | WordExample>;
-  audioPrompts?: string[]; 
+  pronunciationTip: string;
+  tipIPA?: readonly string[];
+  tipReference: 'Newcastle' | 'Adapted' | 'IPA chart';
+  examples: LexicalExample[];
   category: 'consonant' | 'vowel' | 'diacritic';
-}
-
-export interface WordExample {
-  word: string;
-  ipa?: string;
-  meaning?: string;
-  language?: string;
-  variety?: string;
-  source?: string;
 }
 
 /** Explicit text roles; the renderer never guesses IPA from punctuation. */
 export interface PronunciationPart {
-  kind: 'text' | 'ipa' | 'word';
+  kind: 'text' | 'ipa';
   text: string;
 }
 
-export interface LexicalExample extends WordExample {
+export interface LexicalExample {
+  word: string;
+  recording?: string;
+  variety?: string;
   ipa: string;
+  alternativeIPA?: string;
   meaning: string;
   language: string;
-  variety: string;
+  phonetic?: string;
+  phoneticLabel?: string;
   source: string;
 }
 
@@ -56,7 +53,6 @@ export interface AppSettings {
 }
 
 export interface CardState {
-  currentQueueIndex: number;
   isFlipped: boolean;
   userInput: string;
   feedback: 'none' | 'correct' | 'partial' | 'incorrect';

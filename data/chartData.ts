@@ -176,13 +176,6 @@ export const otherSymbolRows = [
   { left: 'C075', description: 'Epiglottal plosive', right: ['D147B', 'D147A'], rightDescription: 'Tie bar (below/above)' },
 ] as const;
 
-/** Non-sound marks have no pronunciationTip in the study dataset. */
-export const notationCues: Readonly<Record<string, string>> = {
-  D138: 'Marks a glottalic egressive consonant. Close the glottis and raise the larynx so trapped air escapes through the oral constriction.',
-  D147A: 'A tie bar above two symbols groups them as one affricate or double articulation, for example [t͡s]. It does not represent a separate sound.',
-  D147B: 'A tie bar below two symbols groups them as one affricate or double articulation, for example [t͜s]. It does not represent a separate sound.',
-};
-
 /** The three articulation columns follow the standard IPA diacritic layout. */
 export const diacriticRows: readonly (readonly (string | null)[])[] = [
   ['D107', 'D119', 'D131'], ['D108', 'D120', 'D132'],

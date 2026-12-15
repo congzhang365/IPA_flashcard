@@ -1,7 +1,12 @@
 
-import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { IPAFeature, AppSettings, CardState, LearningStatus } from './types';
-import { ipaDataset } from './data/ipaData';
+import React, { useState, useEffect, useRef } from 'react';
+import { IPAFeature, LearningStatus } from './types';
+import { BackupCallout, ProgressPanel } from './components/ProgressPanel';
+import { listName, type StudyList } from './data/studyLists';
+import { SampleControls, StarJar } from './components/StarJar';
+import { useStudySession } from './services/useStudySession';
+import { activities, cards, starText } from './services/studyProgress';
+import type { Activity } from './services/studyProgress';
 import { Flashcard } from './components/Flashcard';
 import { FoldedCard } from './components/FoldedCard';
 import { FeatureIcon, featureStyles } from './components/FeatureIcon';
@@ -9,9 +14,8 @@ import { KeyboardGroup } from './components/IPAKKeyboard';
 import { SettingsOverlay } from './components/SettingsOverlay';
 import { IPAChart } from './components/IPAChart';
 import { LikesWidget } from './components/LikesWidget';
-import { gradeQuizAnswer } from './services/quizGrading';
-import { hasBundledAudio, stopIPASound } from './services/audioService';
-import { Settings, Layers, Microscope, Music, MoveHorizontal, RotateCcw, ChevronLeft, ChevronRight, BookOpen, Sliders, Construction, Smartphone, Share, PlusSquare, Star, Check, HelpCircle, X, ExternalLink, Grid2X2 } from 'lucide-react';
+import { stopIPASound } from './services/audioService';
+import { Settings, Trophy, Layers, Microscope, Music, MoveHorizontal, RotateCcw, ChevronLeft, ChevronRight, BookOpen, Sliders, Construction, Smartphone, Share, PlusSquare, Star, Check, HelpCircle, X, ExternalLink, Grid2X2, Heart, ListChecks } from 'lucide-react';
 // Audio service is used in components, no direct import needed here
 
 const IPAAppCredits: React.FC = () => (
@@ -22,81 +26,33 @@ const IPAAppCredits: React.FC = () => (
   </div>
 );
 
-const formatStarScore = (score: number) => {
-  if (score % 1 === 0.5) return `${Math.floor(score)}½`;
-  return String(score);
-};
-
-const CollectedStar: React.FC<{ half?: boolean }> = ({ half = false }) => (
-  <span className="relative inline-block h-1.5 w-1.5 shrink-0" aria-hidden="true">
-    <Star className="absolute inset-0 h-1.5 w-1.5 fill-amber-400 text-amber-500" />
-    {half && <span className="absolute inset-y-0 right-0 w-1/2 overflow-hidden bg-amber-100"><Star className="absolute right-0 top-0 h-1.5 w-1.5 fill-amber-100 text-amber-500" /></span>}
-  </span>
-);
-
-const StarJar: React.FC<{ score: number; lastAward: number | null; lastMatchCount: number | null; topScores: number[] }> = ({ score, lastAward, lastMatchCount, topScores }) => {
-  const visibleStarCount = Math.min(Math.floor(score), 24);
-  const hiddenStarCount = Math.max(0, Math.floor(score) - visibleStarCount);
-
-  return (
-    <div className="mt-2 rounded-2xl border border-amber-100 bg-gradient-to-r from-amber-50 to-orange-50 px-3 py-2 text-amber-700 shadow-sm">
-      <div className="flex items-center gap-3">
-        <div className="relative h-12 w-14 shrink-0" aria-label={`Star jar: ${formatStarScore(score)} stars`}>
-          <div className="absolute left-1/2 top-0 z-10 h-2 w-8 -translate-x-1/2 rounded-full bg-amber-400 shadow-sm" />
-          <div className="absolute bottom-0 left-1/2 h-10 w-14 -translate-x-1/2 overflow-hidden rounded-b-xl rounded-t-md border-2 border-amber-300 bg-amber-100/90 px-1.5 pb-1 pt-2 shadow-inner">
-            <div className="flex flex-wrap content-end justify-center gap-px">
-              {Array.from({ length: visibleStarCount }, (_, index) => <CollectedStar key={`star-${index}`} />)}
-              {score % 1 === 0.5 && hiddenStarCount === 0 && <CollectedStar half />}
-            </div>
-            {hiddenStarCount > 0 && <span className="absolute bottom-0.5 right-0.5 rounded bg-amber-300 px-0.5 text-[7px] font-black text-amber-800">+{hiddenStarCount}{score % 1 === 0.5 ? '½' : ''}</span>}
-          </div>
-          <Star key={`${score}-${lastAward}`} className="absolute -right-1 -top-3 z-20 h-4 w-4 fill-amber-400 text-amber-500 animate-bounce" />
-          {lastAward !== null && lastAward > 0 && (
-            <span className="absolute -right-3 -top-3 z-30 animate-ping text-[10px] font-black text-orange-500">+{lastAward === 0.5 ? '½' : '1'}</span>
-          )}
-        </div>
-        <div className="min-w-0 flex-1">
-          <div className="flex items-baseline justify-between gap-2">
-            <span className="text-[10px] font-black uppercase tracking-widest">Star jar</span>
-            <span className="text-lg font-black leading-none">{formatStarScore(score)} <span className="text-[10px] font-bold uppercase tracking-wider">stars</span></span>
-          </div>
-          <div className="mt-1 flex items-center justify-between gap-2 text-[9px] font-bold uppercase tracking-wider text-amber-600/80">
-            <span>This answer: {lastAward === null ? '—' : `+${lastAward === 0.5 ? '½' : '1'} star${lastMatchCount !== null ? ` (${lastMatchCount}/3 labels)` : ''}`}</span>
-            {topScores.length > 0 && <span className="truncate">Best: {topScores.map(formatStarScore).join(' · ')}</span>}
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-};
-
-const QueueCelebration: React.FC<{ score: number; preview?: boolean; onReset: () => void }> = ({ score, preview = false, onReset }) => (
-  <div className="relative w-full overflow-hidden rounded-[3rem] border border-amber-100 bg-gradient-to-br from-amber-50 via-white to-primary/10 p-8 text-center shadow-2xl shadow-amber-200/40 animate-in fade-in zoom-in duration-500">
+const QueueCelebration: React.FC<{ score: number; preview?: boolean; onReset: () => void; activity?: Activity | null; expired?: boolean }> = ({ score, preview, onReset, activity, expired }) => (
+  <div className="queue-party relative w-full overflow-hidden rounded-[3rem] border border-amber-100 bg-gradient-to-br from-amber-50 via-white to-primary/10 p-8 text-center shadow-2xl shadow-amber-200/40">
     <div className="pointer-events-none absolute inset-0">
       {Array.from({ length: 22 }, (_, index) => (
         <span
           key={index}
-          className={`absolute top-0 h-2 w-1.5 rounded-full ${index % 3 === 0 ? 'bg-primary' : index % 3 === 1 ? 'bg-amber-400' : 'bg-secondary'} animate-[confetti_2.4s_ease-in-out_infinite]`}
+          className={`confetti absolute top-0 h-2 w-1.5 rounded-full ${index % 3 === 0 ? 'bg-primary' : index % 3 === 1 ? 'bg-amber-400' : 'bg-secondary'} animate-[confetti_2.4s_ease-in-out_2_both]`}
           style={{ left: `${5 + ((index * 17) % 90)}%`, animationDelay: `${(index % 8) * 0.12}s` }}
         />
       ))}
     </div>
     <div className="relative z-10">
-      <div className="mb-4 text-5xl animate-bounce">🎉</div>
+      <div className="mb-4 text-5xl">🎉</div>
       <div className="mb-3 inline-flex items-center gap-2 rounded-full bg-amber-100 px-4 py-2 text-amber-700 shadow-inner">
         <Star className="h-5 w-5 fill-amber-400 text-amber-500" />
-        <span className="font-black">{formatStarScore(score)} stars collected</span>
+        <span className="font-black">{starText(score*2)} {score === 1 ? 'star' : 'stars'} collected</span>
         <Star className="h-5 w-5 fill-amber-400 text-amber-500" />
       </div>
-      <h2 className="text-2xl font-black text-slate-800 mb-2">Queue Clear!</h2>
+      <h2 className="text-2xl font-black text-slate-800 mb-2">{expired ? 'Time’s up!' : 'Queue Clear!'}</h2>
       <p className="text-slate-500 text-sm mb-7 leading-relaxed">
-        {preview ? 'Celebration preview — this is what appears when you finish a session.' : "You've mastered all cards in this session. Great job!"}
+        {preview ? 'Celebration preview — this is what appears when you finish a session.' : activity ? 'Your study deck is ready where you left it.' : "You’ve cleared the deck. Great job!"}
       </p>
       <button
         onClick={onReset}
         className="w-full py-4 bg-primary text-white rounded-2xl font-black text-lg shadow-xl shadow-primary/20 active:scale-95 transition-all"
       >
-        {preview ? 'CLOSE PREVIEW' : 'RESET PROGRESS'}
+        {preview ? 'CLOSE PREVIEW' : activity ? 'RETURN TO MY DECK' : 'RESET DECK'}
       </button>
     </div>
   </div>
@@ -106,67 +62,37 @@ const App: React.FC = () => {
   const celebrationParams = new URLSearchParams(window.location.search);
   const isCelebrationPreview = celebrationParams.get('celebration-test') === '1';
   const celebrationPreviewScore = Number(celebrationParams.get('score')) || 12.5;
-  const [settings, setSettings] = useState<AppSettings>({
-    activeFeatures: [IPAFeature.SYMBOL, IPAFeature.LABEL],
-    promptFeature: IPAFeature.SYMBOL,
-    maskedFeature: IPAFeature.LABEL,
-    mode: 'FLASHCARD'
-  });
-
-  const [learnedMap, setLearnedMap] = useState<Record<string, LearningStatus>>(() => {
-    const saved = localStorage.getItem('learned_map');
-    return saved ? JSON.parse(saved) : {};
-  });
-
-  const [studyQueue, setStudyQueue] = useState<string[]>([]);
+  const sample = import.meta.env.DEV && celebrationParams.get('star-preview') === '1';
+  const session = useStudySession(sample);
+  const { record, visible, currentCard, cardState, setCardState, award } = session;
+  const { deck } = record;
+  const { settings, category: selectedCategory, activity } = deck;
+  const studyQueue = visible.queue;
+  const [profile, setProfile] = useState(false);
+  const [mastery, setMastery] = useState(false);
+  const [toast,setToast] = useState('');
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(''),3500);
+    return () => clearTimeout(t);
+  },[toast]);
   const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
   const [isInstalled, setIsInstalled] = useState(false);
   const [installMessage, setInstallMessage] = useState('');
   
-  const [cardState, setCardState] = useState<CardState>({
-    currentQueueIndex: 0,
-    isFlipped: false,
-    userInput: '',
-    feedback: 'none'
-  });
-
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<'study' | 'chart' | 'lab' | 'tutorial'>('study');
-  useEffect(() => { stopIPASound(); }, [activeTab]);
-  const [selectedCategory, setSelectedCategory] = useState<'all' | 'consonant' | 'vowel' | 'diacritic'>('all');
-  const [lastKeyboardGroup, setLastKeyboardGroup] = useState<KeyboardGroup>(() => {
-    const saved = localStorage.getItem('ipa_keyboard_group');
-    return saved === 'Vowels' || saved === 'Diacritics' ? saved : 'Consonants';
-  });
-  
+  useEffect(() => { stopIPASound(); }, [activeTab, record.list, activity]);
   const [installTab, setInstallTab] = useState<'ios' | 'android'>('ios');
-  const [quizSessionScore, setQuizSessionScore] = useState(0);
-  const [lastQuizAward, setLastQuizAward] = useState<number | null>(null);
-  const [lastQuizMatchCount, setLastQuizMatchCount] = useState<number | null>(null);
-  const [quizAnswered, setQuizAnswered] = useState(0);
-  const [topQuizScores, setTopQuizScores] = useState<number[]>(() => {
-    try {
-      const saved = localStorage.getItem('quiz_top_scores');
-      return saved ? JSON.parse(saved) : [];
-    } catch {
-      return [];
-    }
-  });
-  const keyboardGroup: KeyboardGroup = selectedCategory === 'vowel'
-    ? 'Vowels'
-    : selectedCategory === 'diacritic'
-      ? 'Diacritics'
-      : selectedCategory === 'consonant'
-        ? 'Consonants'
-        : lastKeyboardGroup;
-  const handleKeyboardGroupChange = (group: KeyboardGroup) => {
-    if (selectedCategory !== 'all') return;
-    setLastKeyboardGroup(group);
-    localStorage.setItem('ipa_keyboard_group', group);
+  const keyboardGroup: KeyboardGroup = selectedCategory === 'vowel' ? 'Vowels'
+    : selectedCategory === 'diacritic' ? 'Diacritics'
+    : selectedCategory === 'consonant' ? 'Consonants' : record.keyboard;
+  const handleKeyboardGroupChange = (keyboard: KeyboardGroup) => {
+    if (selectedCategory === 'all' && !session.revealing) session.save({...record, keyboard});
   };
   const installTouchStart = useRef<number | null>(null);
   const installTouchEnd = useRef<number | null>(null);
-  const quizRunRecorded = useRef(false);
+
 
   const onInstallTouchStart = (e: React.TouchEvent) => {
     installTouchEnd.current = null;
@@ -294,17 +220,7 @@ useEffect(() => {
 }, []);
 
 const handleInstallClick = async () => {
-  if (isInstalled) {
-    return;
-  }
-
-  if (!deferredPrompt) {
-    setInstallMessage(
-      'This browser does not provide an automatic install prompt. Use the browser menu and choose “Install app” or “Add to Home Screen”.'
-    );
-    return;
-  }
-
+  if (isInstalled || !deferredPrompt) return;
   deferredPrompt.prompt();
 
   const { outcome } = await deferredPrompt.userChoice;
@@ -319,119 +235,22 @@ const handleInstallClick = async () => {
   }
 };
 
-  // Initialize queue only on mount or when category changes
+  const { move } = session;
+  const handleNext = () => { triggerHaptic(); move(1); };
+  const handlePrev = () => { triggerHaptic(); move(-1); };
   useEffect(() => {
-    const freshQueue = ipaDataset
-      .filter(card => {
-        const matchesCategory = selectedCategory === 'all' || card.category === selectedCategory;
-        const hasAudioIfNeeded = settings.promptFeature !== IPAFeature.SOUND || hasBundledAudio(card.id);
-        const notRemembered = learnedMap[card.id] !== LearningStatus.REMEMBERED;
-        return matchesCategory && hasAudioIfNeeded && notRemembered;
-      })
-      .map(card => card.id);
-    
-    if (freshQueue.length > 0) {
-      // Shuffle the queue initially or when category switches
-      freshQueue.sort(() => Math.random() - 0.5);
-      setStudyQueue(freshQueue);
-    } else {
-      setStudyQueue([]);
-    }
-    setCardState({ currentQueueIndex: 0, isFlipped: false, userInput: '', feedback: 'none' });
-    setQuizSessionScore(0);
-    setLastQuizAward(null);
-    setLastQuizMatchCount(null);
-    setQuizAnswered(0);
-    quizRunRecorded.current = false;
-  }, [selectedCategory, settings.promptFeature]);
-
-  useEffect(() => {
-    if (settings.promptFeature === IPAFeature.SOUND && selectedCategory === 'diacritic') {
-      setSelectedCategory('all');
-    }
-  }, [settings.promptFeature, selectedCategory]);
-
-  useEffect(() => {
-    localStorage.setItem('learned_map', JSON.stringify(learnedMap));
-  }, [learnedMap]);
-
-  useEffect(() => {
-    localStorage.setItem('quiz_top_scores', JSON.stringify(topQuizScores));
-  }, [topQuizScores]);
-
-  useEffect(() => {
-    if (settings.mode === 'QUIZ') {
-      setQuizSessionScore(0);
-      setLastQuizAward(null);
-      setLastQuizMatchCount(null);
-      setQuizAnswered(0);
-      quizRunRecorded.current = false;
-    }
-  }, [settings.mode]);
-
-  useEffect(() => {
-    if (settings.mode !== 'QUIZ' || studyQueue.length !== 0 || quizAnswered === 0 || quizRunRecorded.current) return;
-    quizRunRecorded.current = true;
-    setTopQuizScores(prev => [...prev, quizSessionScore].sort((a, b) => b - a).slice(0, 3));
-  }, [settings.mode, studyQueue.length, quizAnswered, quizSessionScore]);
-
-  const handleNext = useCallback(() => {
-    if (studyQueue.length === 0) return;
-    triggerHaptic();
-    
-    if (cardState.isFlipped) {
-      setCardState(prev => ({ ...prev, isFlipped: false }));
-      setTimeout(() => {
-        setCardState(prev => ({
-          ...prev,
-          currentQueueIndex: (prev.currentQueueIndex + 1) % studyQueue.length,
-          userInput: '',
-          feedback: 'none'
-        }));
-      }, 310);
-    } else {
-      setCardState(prev => ({
-        ...prev,
-        currentQueueIndex: (prev.currentQueueIndex + 1) % studyQueue.length,
-        userInput: '',
-        feedback: 'none'
-      }));
-    }
-  }, [studyQueue, cardState.isFlipped]);
-
-  const handlePrev = useCallback(() => {
-    if (studyQueue.length === 0) return;
-    triggerHaptic();
-    
-    if (cardState.isFlipped) {
-      setCardState(prev => ({ ...prev, isFlipped: false }));
-      setTimeout(() => {
-        setCardState(prev => ({
-          ...prev,
-          currentQueueIndex: (prev.currentQueueIndex - 1 + studyQueue.length) % studyQueue.length,
-          userInput: '',
-          feedback: 'none'
-        }));
-      }, 310);
-    } else {
-      setCardState(prev => ({
-        ...prev,
-        currentQueueIndex: (prev.currentQueueIndex - 1 + studyQueue.length) % studyQueue.length,
-        userInput: '',
-        feedback: 'none'
-      }));
-    }
-  }, [studyQueue, cardState.isFlipped]);
-
-  useEffect(() => {
+    if (isSettingsOpen || profile || activeTab !== 'study') return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement) return;
-      if (e.key === 'ArrowRight') handleNext();
-      if (e.key === 'ArrowLeft') handlePrev();
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
+      if (e.key === 'ArrowRight') move(1);
+      if (e.key === 'ArrowLeft') move(-1);
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [handleNext, handlePrev]);
+  }, [move, activeTab, isSettingsOpen, profile]);
+  useEffect(() => {
+    document.getElementById('root')?.scrollTo(0,0);
+  }, [activeTab,activity,record.list]);
 
   const onTouchStart = (e: React.TouchEvent) => {
     touchEnd.current = null;
@@ -449,171 +268,82 @@ const handleInstallClick = async () => {
     if (distance < -50) handlePrev();
   };
 
-  const currentCardId = studyQueue[cardState.currentQueueIndex];
-  const currentCard = ipaDataset.find(c => c.id === currentCardId);
-
-  const removeCardFromQueue = (cardId: string) => {
-    setStudyQueue(prevQueue => {
-      const nextQueue = prevQueue.filter(id => id !== cardId);
-      setCardState(prev => {
-        let nextIndex = prev.currentQueueIndex;
-        if (nextIndex >= nextQueue.length) {
-          nextIndex = 0;
-        }
-        return {
-          ...prev,
-          currentQueueIndex: nextIndex,
-          isFlipped: false,
-          userInput: '',
-          feedback: 'none'
-        };
-      });
-      return nextQueue;
-    });
-  };
-
   const handleMarkStatus = (status: LearningStatus) => {
-    if (!currentCard) return;
+    session.rate(status);
     triggerHaptic(status === LearningStatus.REMEMBERED ? 'success' : 'medium');
-    if (status === LearningStatus.REMEMBERED) {
-      const cardId = currentCard.id;
-      setLearnedMap(prev => ({ ...prev, [cardId]: LearningStatus.REMEMBERED }));
-      
-      if (cardState.isFlipped) {
-        setCardState(prev => ({ ...prev, isFlipped: false }));
-        setTimeout(() => {
-          removeCardFromQueue(cardId);
-        }, 310);
-      } else {
-        removeCardFromQueue(cardId);
-      }
-    } else {
-      handleNext();
-    }
   };
-
   const handleQuizSubmit = (input: string) => {
-    if (!currentCard) return;
-    const grade = gradeQuizAnswer(currentCard, input, settings.maskedFeature);
-    setLastQuizAward(grade.score);
-    setLastQuizMatchCount(
-      grade.expectedLabels.length === 3 && grade.matchedLabels.length > 0
-        ? grade.matchedLabels.length
-        : null
-    );
-    setQuizSessionScore(prev => prev + grade.score);
-    setQuizAnswered(prev => prev + 1);
-
-    if (grade.score > 0) {
-      triggerHaptic(grade.score === 1 ? 'success' : 'medium');
-      setCardState(prev => ({ ...prev, feedback: grade.feedback, isFlipped: true }));
-      // Give the player a moment to see the result before moving on.
-      setTimeout(() => {
-        if (grade.score === 1) {
-          setCardState(prev => ({ ...prev, isFlipped: false }));
-          setTimeout(() => {
-            const cardId = currentCard.id;
-            setLearnedMap(prev => ({ ...prev, [cardId]: LearningStatus.REMEMBERED }));
-            removeCardFromQueue(cardId);
-          }, 310);
-        } else {
-          // A half-point answer earns credit but keeps the card in rotation.
-          setCardState(prev => ({
-            ...prev,
-            currentQueueIndex: studyQueue.length > 0 ? (prev.currentQueueIndex + 1) % studyQueue.length : 0,
-            isFlipped: false,
-            userInput: '',
-            feedback: 'none'
-          }));
-        }
-      }, 1200);
-    } else {
-      triggerHaptic('error');
-      setCardState(prev => ({ ...prev, feedback: 'incorrect', isFlipped: true }));
-      // Keep the current card mounted while its correct answer is revealed.
-      const currentIndex = cardState.currentQueueIndex;
-      const nextIndex = studyQueue.length > 1 && currentIndex < studyQueue.length - 1 ? currentIndex : 0;
-      // Reveal the correct answer, then continue to the next card.
-      setTimeout(() => {
-        // Move the missed card to the end only after the reveal is complete.
-        setStudyQueue(prev => {
-          if (prev.length <= 1) return prev;
-          const reordered = [...prev];
-          const [missedCard] = reordered.splice(currentIndex, 1);
-          reordered.push(missedCard);
-          return reordered;
-        });
-        setCardState(prev => ({
-          ...prev,
-          currentQueueIndex: nextIndex,
-          isFlipped: false,
-          userInput: '',
-          feedback: 'none'
-        }));
-      }, 1200);
+    const result = session.submit(input);
+    if (result !== undefined) {
+      triggerHaptic(result > 0 ? 'success' : 'error');
+      const jar = document.querySelector('.jar-strip');
+      if (jar && jar.getBoundingClientRect().top < 20) jar.scrollIntoView({block:'start'});
     }
   };
-
   const resetAll = () => {
-    setLearnedMap({});
-    localStorage.removeItem('learned_map');
-    
-    // Explicitly reset the queue for current category
-    const freshQueue = ipaDataset
-      .filter(card => (selectedCategory === 'all' || card.category === selectedCategory)
-        && (settings.promptFeature !== IPAFeature.SOUND || hasBundledAudio(card.id)))
-      .map(card => card.id);
-      
-    if (freshQueue.length > 0) {
-      freshQueue.sort(() => Math.random() - 0.5);
-      setStudyQueue(freshQueue);
-    } else {
-      setStudyQueue([]);
+    if (isCelebrationPreview) {
+      window.location.search = '';
+      return;
     }
-    
-    setCardState({
-      currentQueueIndex: 0,
-      isFlipped: false,
-      userInput: '',
-      feedback: 'none'
-    });
+    if (activity) session.resume(); else session.reset();
     setIsSettingsOpen(false);
+    setActiveTab('study');
+  };
+  const openProgress = () => {
+    setIsSettingsOpen(false);
+    setProfile(true);
+  };
+  const startPractice = (key: Activity, list?: StudyList, customIds?: string[]) => {
+    session.start(key, list, customIds);
+    setIsSettingsOpen(false);
+    setActiveTab('study');
+  };
+  const showMastery = () => {
+    setProfile(false);
+    setMastery(true);
+    setActiveTab('chart');
   };
 
   return (
     <div className={`min-h-screen flex flex-col items-center justify-between pb-28 pt-4 px-4 mx-auto relative select-none bg-[#fcfdfd] ${activeTab === 'chart' ? 'max-w-[1280px]' : 'max-w-md'}`}>
       
-      <header className="w-full flex justify-between items-center mb-3 px-2">
+      <header className="study-header w-full flex justify-between items-center mb-3 px-2">
         <div className="flex items-center gap-2">
           <img
             src="./favicon.png"
             alt="IPA365 logo"
             className="w-9 h-9 rounded-xl shadow-lg shadow-primary/20 object-contain"
           />
-          <h1 className="text-xl font-black text-slate-800 tracking-tight">IPA365 Flashcards</h1>
+          <h1 className="text-base min-[380px]:text-xl font-black text-slate-800 tracking-tight">IPA365 Flashcards</h1>
         </div>
-        <button 
+        <div className="flex items-center gap-1">
+        <button type="button" onClick={openProgress} aria-label="My progress" title="My progress"
+          className="p-2.5 rounded-2xl text-[#328087] hover:bg-secondary/10">
+          <Trophy size={21}/>
+        </button>
+        <button aria-label="Study Setup"
           onClick={() => { triggerHaptic(); setIsSettingsOpen(true); }}
           className="p-3 bg-white rounded-2xl shadow-sm border border-slate-100 text-slate-400 hover:text-primary transition-all hover:shadow-md active:scale-90"
         >
           <Settings className="w-6 h-6" />
         </button>
+        </div>
       </header>
+      {sample && <SampleControls play={activeTab === 'study' && settings.mode === 'QUIZ' ? session.previewEffect : undefined}/>}
+      {session.warning && <p role="alert" className="text-xs text-red-800 p-2">{session.warning}</p>}
+      {toast && <p role="status" className="text-xs text-teal-800 p-2">{toast}</p>}
 
       {activeTab === 'study' && (
-        <div className="w-full px-2 mb-4 animate-in fade-in slide-in-from-top-2 duration-300">
-          <div className="flex items-center justify-between mb-2.5 px-1">
-            <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400">
-              Focus Category
-            </span>
-            <span className="text-[9px] bg-primary/10 text-primary font-bold px-2 py-0.5 rounded-full uppercase tracking-wider">
-              {selectedCategory === 'all' ? 'All IPA' : selectedCategory + 's'}
-            </span>
-          </div>
-          <div className="bg-slate-100 p-1 rounded-full flex gap-1 border border-slate-200/40 relative">
+        <div className="study-focus w-full px-2 mb-4 animate-in fade-in slide-in-from-top-2 duration-300">
+          {activity ? <div className="flex items-center justify-between text-xs font-bold text-slate-700">
+            <span>{activities[activity]} {deck.ends && !session.expired ? '· '+Math.floor(session.remaining/60)+'m '+session.remaining%60+'s' : ''}</span>
+            {!!studyQueue.length && !session.expired && <button className="text-[#25696e] py-2" onClick={session.resume}>Return to {listName(record.list)}</button>}
+          </div> : <>
+          <div role="group" aria-label="Focus category" className="study-categories bg-slate-100 p-1 rounded-full flex gap-1 border border-slate-200/40 relative">
             {(['all', 'consonant', 'vowel', 'diacritic'] as const).map((cat) => {
               const isActive = selectedCategory === cat;
-              const isAudioUnavailable = settings.promptFeature === IPAFeature.SOUND && cat === 'diacritic';
+              const unavailable = (settings.promptFeature === IPAFeature.SOUND && cat === 'diacritic')
+                || (record.list === 'custom' && cat !== 'all' && !record.customIds.some(id => cards.get(id)?.category === cat));
               let displayName = 'All';
               if (cat === 'consonant') displayName = 'Consonants';
               if (cat === 'vowel') displayName = 'Vowels';
@@ -622,14 +352,15 @@ const handleInstallClick = async () => {
               return (
                 <button
                   key={cat}
-                  disabled={isAudioUnavailable}
+                  aria-pressed={isActive}
+                  disabled={unavailable}
                   onClick={() => {
-                    if (isAudioUnavailable) return;
+                    if (unavailable) return;
                     triggerHaptic('light');
-                    setSelectedCategory(cat);
+                    if (cat !== selectedCategory) session.configure(settings, record.list, cat);
                   }}
                   className={`flex-1 py-2 rounded-full transition-all duration-300 text-[10px] font-bold uppercase tracking-wider relative ${
-                    isAudioUnavailable
+                    unavailable
                       ? 'text-slate-300 cursor-not-allowed opacity-60'
                       : isActive
                       ? 'bg-primary text-white shadow-sm font-black scale-[1.02] z-10'
@@ -641,20 +372,25 @@ const handleInstallClick = async () => {
               );
             })}
           </div>
-          {settings.mode === 'QUIZ' && (
-            <StarJar score={quizSessionScore} lastAward={lastQuizAward} lastMatchCount={lastQuizMatchCount} topScores={topQuizScores} />
-          )}
+          </>}
+          <StarJar lifetime={settings.mode === 'FLASHCARD'} units={settings.mode === 'QUIZ' ? deck.units : record.units}
+            fraction={deck.start ? 1-deck.queue.length/deck.start : 0} theme={record.theme}
+            listName={!activity && record.list !== 'regular' ? listName(record.list) : undefined}
+            award={award} best={record.best} onOpen={openProgress}/>
+          {session.resumed && !session.expired && <div className="text-center text-xs font-semibold pt-2 text-[#28656a]">
+            Quiz resumed · <button className="underline" onClick={() => session.setResumed(false)}>Dismiss</button>
+          </div>}
         </div>
       )}
 
       {activeTab === 'study' ? (
         <main className="w-full flex-grow flex flex-col items-center justify-center gap-4 overflow-visible">
-          {studyQueue.length > 0 && currentCard && !isCelebrationPreview ? (
-            <div className="w-full relative flex flex-col items-center gap-4">
+          {studyQueue.length > 0 && currentCard && !session.expired && !isCelebrationPreview ? (
+            <div key={record.list} className="w-full relative flex flex-col items-center gap-4">
               <div 
-                className={`w-full flex justify-center relative group ${
+                className={`card-space w-full flex justify-center relative group ${settings.activeFeatures.includes(IPAFeature.EXAMPLES) ? 'has-notes' : ''} ${
                   settings.mode === 'QUIZ' && settings.maskedFeature === IPAFeature.SYMBOL
-                    ? 'h-[clamp(480px,calc(100dvh-300px),620px)]'
+                    ? 'study-key-card'
                     : 'h-[390px]'
                 }`}
                 onTouchStart={onTouchStart}
@@ -663,12 +399,12 @@ const handleInstallClick = async () => {
               >
                 {settings.activeFeatures.length === 2 ? (
                   <Flashcard 
-                    key={currentCard.id}
+                    key={currentCard.id+'-'+settings.mode+'-'+visible.attempts}
                     data={currentCard}
                     promptFeature={settings.promptFeature}
                     maskedFeature={settings.maskedFeature}
                     isFlipped={cardState.isFlipped}
-                    onFlip={() => { triggerHaptic(); setCardState(p => ({ ...p, isFlipped: !p.isFlipped })); }}
+                    onFlip={() => { if(session.revealing) return; triggerHaptic(); setCardState(p => ({ ...p, isFlipped: !p.isFlipped })); }}
                     isQuiz={settings.mode === 'QUIZ'}
                     userInput={cardState.userInput}
                     setUserInput={(v) => setCardState(p => ({ ...p, userInput: v }))}
@@ -680,7 +416,7 @@ const handleInstallClick = async () => {
                   />
                 ) : (
                   <FoldedCard 
-                    key={currentCard.id}
+                    key={currentCard.id+'-'+settings.mode+'-'+visible.attempts}
                     data={currentCard}
                     promptFeature={settings.promptFeature}
                     maskedFeature={settings.maskedFeature}
@@ -697,18 +433,18 @@ const handleInstallClick = async () => {
                 )}
               </div>
 
-              <div className="flex items-center justify-center gap-8 w-full mt-4">
+              <div className="flex items-center justify-center gap-4 min-[380px]:gap-8 w-full mt-4">
                 <button 
-                  onClick={handlePrev}
+                  aria-label="Previous card" onClick={handlePrev}
                   className="p-4 bg-white rounded-full shadow-lg border border-slate-100 text-slate-400 hover:text-primary transition-all active:scale-90"
                 >
                   <ChevronLeft className="w-8 h-8" />
                 </button>
                 <div className="text-slate-400 font-black text-lg tracking-tighter bg-white px-6 py-2 rounded-full shadow-sm border border-slate-50 min-w-[100px] text-center">
-                  {cardState.currentQueueIndex + 1} <span className="opacity-20 mx-1">/</span> {studyQueue.length}
+                  {visible.index + 1} <span className="opacity-20 mx-1">/</span> {studyQueue.length}
                 </div>
                 <button 
-                  onClick={handleNext}
+                  aria-label="Next card" onClick={handleNext}
                   className="p-4 bg-white rounded-full shadow-lg border border-slate-100 text-slate-400 hover:text-primary transition-all active:scale-90"
                 >
                   <ChevronRight className="w-8 h-8" />
@@ -721,12 +457,13 @@ const handleInstallClick = async () => {
               </div>
             </div>
           ) : (
-            <QueueCelebration score={isCelebrationPreview ? celebrationPreviewScore : quizSessionScore} preview={isCelebrationPreview} onReset={resetAll} />
+            <QueueCelebration score={isCelebrationPreview ? celebrationPreviewScore : deck.units/2} activity={activity} expired={session.expired} preview={isCelebrationPreview} onReset={resetAll} />
           )}
         </main>
        ) : activeTab === 'chart' ? (
         <main className="w-full flex-grow py-4">
-          <IPAChart />
+          <IPAChart progress={record} mastery={mastery} toggleMastery={() => setMastery(!mastery)}
+            practise={() => startPractice('practice')} />
         </main>
        ) : activeTab === 'lab' ? (
         <main className="w-full flex-grow flex flex-col items-center justify-center py-8 gap-8 animate-in fade-in duration-300 px-4">
@@ -765,7 +502,7 @@ const handleInstallClick = async () => {
           </div>
         </main>
       ) : (
-        <main className="w-full flex-grow flex flex-col items-center justify-start py-6 gap-5 animate-in fade-in slide-in-from-right duration-300 overflow-y-auto pb-8 scrollbar-hide">
+        <main className="w-full flex-grow flex flex-col items-center justify-start pt-6 gap-5 animate-in fade-in slide-in-from-right duration-300 overflow-y-auto scrollbar-hide">
           <div className="w-full flex items-center justify-between gap-3 mb-1 px-2">
             <div className="flex items-center gap-3">
             <div className="bg-secondary/10 p-2.5 rounded-2xl animate-pulse">
@@ -790,21 +527,21 @@ const handleInstallClick = async () => {
               <div className="bg-primary/5 p-1.5 rounded-lg">
                 <Sliders className="w-4 h-4 text-primary" />
               </div>
-              <h3 className="font-bold text-slate-800 text-sm">How a Study Session Works</h3>
+              <h3 className="font-bold text-slate-800 text-sm">Study mode</h3>
             </div>
             <div className="text-xs text-slate-500 leading-relaxed space-y-2">
               <p>
-                Choose your cards, prompt, answer, and study mode in the <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-slate-100 border border-slate-200/80 text-slate-700 font-bold text-[11px] align-middle"><Settings className="w-3.5 h-3.5 text-slate-500" /> Study Setup</span>. The prompt gives you the clue; the answer is the property you identify.
+                Open <span className="inline-flex items-center gap-1.5 font-bold text-slate-700"><Settings className="w-3.5 h-3.5" /> Study Setup</span> and choose <b>Flashcard</b> or <b>Quiz</b>.
               </p>
               <ul className="space-y-2 pl-1.5 border-l-2 border-primary/20">
                 <li>
-                  <span className="font-bold text-slate-800">Flash card mode:</span> With two features active, the app uses a classic flashcard view. Tap the card to flip between the prompt and answer.
+                  In <b>Flashcard</b> mode with two features, tap the card to flip between the prompt and answer.
                 </li>
                 <li>
-                  <span className="font-bold text-slate-800">Tabbed card mode:</span> With three or more features enabled, each view appears in its own tab. Tap a tab or swipe left or right to browse.
+                  <span className="font-bold text-slate-800">Tabbed cards</span> appear when you choose three or more flashcard features. Tap a tab or swipe left or right to browse.
                 </li>
                 <li>
-                  <span className="font-bold text-slate-800">Quiz mode:</span> Type your answer, then submit it for automatic marking and earn stars.
+                  <span className="font-bold text-slate-800">Quiz mode</span> lets you enter symbols on the IPA keyboard or type labels on your usual keyboard. Tap <b>Check answer</b> to earn stars.
                 </li>
               </ul>
             </div>
@@ -816,15 +553,15 @@ const handleInstallClick = async () => {
               <div className="bg-primary/5 p-1.5 rounded-lg">
                 <BookOpen className="w-4 h-4 text-primary" />
               </div>
-              <h3 className="font-bold text-slate-800 text-sm">What Features are Available?</h3>
+              <h3 className="font-bold text-slate-800 text-sm">Features in card</h3>
             </div>
             <div className="text-xs text-slate-500 leading-relaxed space-y-2">
-              <p>You can toggle on or off any combination of these four rich attributes:</p>
+              <p>Choose at least two features to include on your cards.</p>
               <div className="grid grid-cols-2 gap-2 pt-1">
                 {Object.values(IPAFeature).map((feature) => (
                   <div key={feature} className={`flex items-center gap-2 rounded-xl border px-3 py-2 ${featureStyles[feature].background} ${featureStyles[feature].border} ${featureStyles[feature].text}`}>
                     <FeatureIcon feature={feature} className="text-base" />
-                    <span className="text-[10px] font-black uppercase tracking-wider">{feature === IPAFeature.EXAMPLES ? 'E.g.' : feature}</span>
+                    <span className="text-[10px] font-black uppercase tracking-wider">{feature === IPAFeature.EXAMPLES ? 'E.G.' : feature}</span>
                   </div>
                 ))}
               </div>
@@ -839,9 +576,43 @@ const handleInstallClick = async () => {
                   <span className="font-bold text-slate-800">SOUND:</span> Play available consonant and vowel recordings. Diacritic audio is not currently available.
                 </li>
                 <li>
-                  <span className="font-bold text-slate-800">EXAMPLES (E.g.):</span> Illustrative word examples demonstrating the sound and/or pronunciation tips.
+                  <span className="font-bold text-slate-800">EXAMPLES (E.G.):</span> The yellow note gives a pronunciation tip. The turquoise note shows real word examples.
                 </li>
               </ul>
+              <h4 className="font-bold text-slate-800 text-sm pt-1">Prompt and answer</h4>
+              <p>The <b>prompt</b> is what you see or hear first. Choose <b>Symbol</b> or <b>Label</b> as your answer. Sound prompts skip diacritics.</p>
+            </div>
+          </section>
+
+          <section className="w-full bg-white p-5 rounded-[1.75rem] border border-slate-100/80 shadow-md shadow-slate-100/30 flex flex-col gap-2.5">
+            <h3 className="font-bold text-slate-800 text-sm flex items-center gap-2">
+              <ListChecks size={16} className="text-primary" aria-hidden="true" />
+              Choose a list
+            </h3>
+            <div className="text-xs text-slate-600 leading-relaxed space-y-3">
+              <p><b>All IPA</b> includes all 172 cards. Each list saves your place.</p>
+              <p><b>My list</b> lets you build a personal deck. Browse consonants, vowels and diacritics or search within a group by symbol or label. Tap a symbol to add it, then tap again to remove it. Tap <b>View selected</b> to check your choices, then <b>Use</b> to confirm. You can <b>Edit symbols</b> later.</p>
+              <ul className="space-y-2 pl-2 border-l-2 border-primary/20">
+                <li><b>Tricky cards</b> collects cards after three misses. Wrong answers, half stars, Maybe and No count. Two correct answers or Yes ratings in a row clear a card.</li>
+                <li><b>Forgotten friends</b> brings back cards you last answered or rated at least seven days ago, oldest first.</li>
+                <li>In the <b>Five-minute quiz</b>, answer as many cards as you can before time runs out.</li>
+                <li><b>Weekly mystery</b> gives you up to ten cards. The selection changes every Monday.</li>
+              </ul>
+              <div className="border-t border-slate-100 pt-3 space-y-1.5">
+                <h4 className="font-bold text-slate-800 text-sm">☀️ Daily challenge</h4>
+                <p>Try one question from your chosen list each day. Tap <b>Daily challenge</b> and choose a prompt.</p>
+                <ul className="space-y-1">
+                  <li><b>Sound</b> — Listen and enter the IPA symbol.</li>
+                  <li><b>Symbol</b> — Look at the symbol and type its label.</li>
+                  <li><b>Label</b> — Read the label and enter the symbol.</li>
+                </ul>
+              </div>
+              <div className="border-t border-slate-100 pt-3 space-y-1.5">
+                <h4 className="font-bold text-slate-800 text-sm">🎓 Newcastle SLT</h4>
+                <p>These lists help students on Newcastle University’s Speech and Language Therapy course prepare for their exams. Everyone is welcome to try these shorter lists, which leave out many less common diacritics.</p>
+                <p>Tap to choose <b>Year 1 dictation</b>, <b>Year 2 oral</b> or <b>Year 2 dictation</b>.</p>
+              </div>
+              <p className="border-t border-slate-100 pt-3">Coral highlights your selection. Tap the button at the bottom to start. Short quizzes use your chosen list. Tap <b>Return</b> to resume it.</p>
             </div>
           </section>
 
@@ -851,13 +622,13 @@ const handleInstallClick = async () => {
               <div className="bg-primary/5 p-1.5 rounded-lg">
                 <Star className="w-4 h-4 text-primary" />
               </div>
-              <h3 className="font-bold text-slate-800 text-sm">Quiz & Review: Grading and History</h3>
+              <h3 className="font-bold text-slate-800 text-sm">Grading and stars</h3>
             </div>
             <div className="text-xs text-slate-500 leading-relaxed space-y-2">
               <p>Quiz answers are marked automatically. A fully correct answer earns <span className="font-bold text-slate-800">1 star</span>; a partial answer earns <span className="font-bold text-slate-800">half a star</span>.</p>
               <ul className="space-y-1.5 pl-1.5 border-l-2 border-primary/20">
-                <li><span className="font-bold text-slate-800">IPA symbols:</span> An exact match earns 1 star; a different symbol with two labels matching the target earns half a star.</li>
-                <li><span className="font-bold text-slate-800">Three-term labels:</span> Matching all labels earns 1 star; exactly one term different or missing earns half a star.</li>
+                <li><span className="font-bold text-slate-800">IPA symbols</span> earn 1 star for an exact match or <span className="half-credit">½ star</span> for two matching terms.</li>
+                <li><span className="font-bold text-slate-800">Three-term labels</span> earn 1 star for three matching terms or <span className="half-credit">½ star</span> for two. A compound such as close-mid counts as one term.</li>
               </ul>
               <div className="grid grid-cols-3 gap-2 text-center text-[10px] uppercase font-bold mt-1">
                 <div className="bg-green-50 border border-green-100 text-green-500 rounded-xl py-2 px-1 flex flex-col items-center gap-1">
@@ -870,19 +641,23 @@ const handleInstallClick = async () => {
                   <X className="w-4 h-4" /><span>No</span><span className="text-[8px] font-normal lowercase text-red-500">shuffled back</span>
                 </div>
               </div>
-              <p>A full-point quiz answer is removed from the deck; partial or incorrect answers return for more practice. The app keeps your three highest completed quiz scores.</p>
+              <p>Correct answers leave the deck. Other cards return for practice. Two half-stars join in your jar. The water rises as you clear the deck.</p>
             </div>
           </section>
 
           <section className="w-full bg-white p-5 rounded-[1.75rem] border border-slate-100/80 shadow-md flex flex-col gap-2.5">
-            <h3 className="font-bold text-slate-800 text-sm">A little love for IPA</h3>
-            <p className="text-xs text-slate-600 leading-relaxed">Enjoying IPA365? Each heart releases an IPA symbol, a fun emoji and your running count, with occasional little surprises and milestone thank-yous. Every tap adds one heart. The tiny heart and number below the copyright footer show the community total.</p>
+            <h3 className="font-bold text-slate-800 text-sm flex items-center gap-2"><Trophy size={16} className="text-primary"/>My progress</h3>
+            <div className="text-xs text-slate-600 leading-relaxed space-y-2">
+              <p>The jar shows lifetime stars in Flashcard mode and your current score in Quiz mode. Tap the jar or trophy to see your badges, best scores and mastery on the IPA chart.</p>
+              <p>Unlock jars with stars earned in one quiz or over your lifetime. Once unlocked, they stay yours. Earn badges for daily visits, hearts, speed and sustained practice. Mystery badges reveal themselves as you go.</p>
+            </div>
           </section>
 
           {/* Chart instructions immediately before Reset Progress */}
           <section className="w-full bg-white p-5 rounded-[1.75rem] border border-slate-100/80 shadow-md flex flex-col gap-2.5">
             <h3 className="font-bold text-slate-800 text-sm flex items-center gap-2"><Grid2X2 className="h-4 w-4 text-primary" />IPA Chart</h3>
-            <p className="text-xs text-slate-600 leading-relaxed">Explore consonants, vowels, other symbols and diacritics in the Chart tab. Hover or focus for a tip. Tap a symbol to open its callout and play available audio; tap again to close. Use Replay to hear it again. Scrolling or switching tabs dismisses the callout. Diacritics show explanations only.</p>
+            <p className="text-xs text-slate-600 leading-relaxed">Turn on <b>Show mastery</b> to colour the chart. Get the same symbol right twice in a row in quizzes for ✓ Mastered and three times for ★ Secure. Flashcard ratings help choose what to practise.</p>
+            <p className="text-xs text-slate-600 leading-relaxed">Explore consonants, vowels, other symbols and diacritics in the Chart tab. Hover or focus for a tip. Tap a symbol to open its callout and play available audio. Tap again to close. Use Replay to hear the sound again or tap a speaker to hear an example word. Diacritics open silently. Scrolling or switching tabs dismisses the callout.</p>
           </section>
 
           {/* Reset Progress Card */}
@@ -891,12 +666,13 @@ const handleInstallClick = async () => {
               <div className="bg-rose-50 p-1.5 rounded-lg">
                 <RotateCcw className="w-4 h-4 text-rose-400" />
               </div>
-              <h3 className="font-bold text-slate-800 text-sm">Resetting Progress</h3>
+              <h3 className="font-bold text-slate-800 text-sm">Saving and resetting</h3>
             </div>
             <div className="text-xs text-slate-500 leading-relaxed pr-1">
               <p>
-                To restart your entire learning sessions, open the Study Setup options and choose <span className="font-bold text-rose-500">Reset Progress</span>. This clears your memory history, retrieves all mastered cards, and builds a fully shuffled new deck.
+                Your quiz resumes in this browser. In <b>Study Setup</b>, choose <b>Download progress</b> to keep a backup and <b>Restore progress</b> to load it on another device. Only changes up to the download are included.
               </p>
+              <p className="mt-2">Changing category, mode or prompt starts a new session. <b>Reset deck</b> brings back remembered cards in the selected deck only. Lifetime stars, badges, mastery and personal bests stay saved.</p>
             </div>
           </section>
 
@@ -991,10 +767,20 @@ const handleInstallClick = async () => {
             </div>
           </div>
 
+          <section className="w-full bg-white p-5 rounded-[1.75rem] border border-slate-100/80 shadow-md shadow-slate-100/30 flex flex-col gap-2.5">
+            <h3 className="font-bold text-slate-800 text-sm flex items-center gap-2">
+              <Heart size={16} className="text-primary" aria-hidden="true" />
+              A little love for IPA
+            </h3>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              {sample && <>Exit the sample quiz to give IPA365 a heart. </>}
+              Each tap adds one heart and shows your count with an IPA symbol and an emoji. Look out for little surprises and milestone thank-yous! The tiny heart below the credits shows the community total.
+            </p>
+          </section>
         </main>
       )}
 
-      <LikesWidget><IPAAppCredits /></LikesWidget>
+      {sample ? <IPAAppCredits/> : <LikesWidget onHearts={session.onHearts}><IPAAppCredits /></LikesWidget>}
 
       <nav className="fixed bottom-0 left-0 right-0 pb-[env(safe-area-inset-bottom,20px)] pt-4 bg-slate-900/95 backdrop-blur-xl flex justify-center items-center shadow-2xl z-40 border-t border-white/10">
         <div className="flex justify-around w-full max-w-md px-3">
@@ -1032,17 +818,29 @@ const handleInstallClick = async () => {
         </div>
       </nav>
 
+      {profile && <ProgressPanel p={record} close={() => setProfile(false)}
+        choose={theme => session.save({...record,theme})}
+        chart={showMastery}/>}
       {isSettingsOpen && (
-  <SettingsOverlay
-    settings={settings}
-    onUpdate={setSettings}
-    onClose={() => setIsSettingsOpen(false)}
-    onReset={resetAll}
-    onInstall={isInstalled ? undefined : handleInstallClick}
-    installAvailable={!isInstalled && Boolean(deferredPrompt)}
-    installMessage={isInstalled ? '' : installMessage}
-  />
-)}
+        <SettingsOverlay
+          record={record}
+          onUpdate={(next, list, customIds) => session.configure(next, list, undefined, customIds)}
+          onPractice={startPractice}
+          onClose={() => setIsSettingsOpen(false)}
+          onStudy={() => {setIsSettingsOpen(false); setActiveTab('study');}}
+          onReset={resetAll}
+          onInstall={!isInstalled && deferredPrompt ? handleInstallClick : undefined}
+          installMessage={isInstalled ? '' : installMessage}
+        >
+          <BackupCallout record={record} sample={sample} warning={session.warning} restore={next => {
+            if (!session.restore(next)) return false;
+            setIsSettingsOpen(false);
+            setActiveTab('study');
+            setToast('Progress restored.');
+            return true;
+          }}/>
+        </SettingsOverlay>
+      )}
     </div>
   );
 };

@@ -18,8 +18,11 @@ if (!rootElement) {
 }
 
 const root = ReactDOM.createRoot(rootElement);
+const View = import.meta.env.DEV && new URLSearchParams(location.search).has('pronunciation-review')
+  ? React.lazy(() => import('./components/PronunciationReview'))
+  : App;
 root.render(
   <React.StrictMode>
-    <App />
+    <React.Suspense fallback={null}><View /></React.Suspense>
   </React.StrictMode>
 );

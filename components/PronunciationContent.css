@@ -1,9 +1,88 @@
-.pronunciation-content { width: 100%; min-width: 0; overflow-wrap: anywhere; font-family: inherit; font-size: 14px; line-height: 1.65; color: #455e70; }
-.pronunciation-content .pronunciation-tip { margin: 0; }
-.pronunciation-content .pronunciation-example-row { margin: 10px 0 0; }
-.pronunciation-content em { font-style: italic; }
-.pronunciation-ipa { font-family: 'Doulos SIL', 'Gentium Plus', serif; font-style: normal; font-weight: 400; }
-.pronunciation-content--compact { max-height: 230px; overflow-y: auto; overscroll-behavior: contain; padding: 3px 5px 12px; font-size: 13px; line-height: 1.65; }
-.pronunciation-content--compact .pronunciation-tip { padding: 11px 13px; border-radius: 13px; background: #eff8f8; }
-.pronunciation-content--compact .pronunciation-example-row { padding: 0 6px; }
-@media (max-width: 360px) { .pronunciation-content--compact { font-size: 12px; max-height: 210px; } }
+.pronunciation-content {
+  width:100%; min-width:0; text-align:left; overflow-wrap:anywhere;
+  font-family:inherit; font-size:14px; line-height:1.45; color:#34465a;
+  padding:3px 5px 7px;
+}
+.pronunciation-ipa {font-family:'Doulos SIL','Gentium Plus',serif;font-style:normal;font-weight:400}
+.pronunciation-tip,.pronunciation-examples {
+  position:relative; padding:11px 15px 13px; border-radius:4px 4px 0 4px;
+  background:linear-gradient(-45deg,transparent 10px,var(--paper) 10.5px,var(--light) 90%);
+  filter:drop-shadow(0 1px 1px #26374710) drop-shadow(0 3px 3px #26374713);
+}
+.pronunciation-tip {--paper:#fff5b9;--light:#fff9d5;--fold:#f8df79;color:#4d422a}
+.pronunciation-examples {
+  --paper:#d7f1ef;--light:#e7f8f6;--fold:#9cd7d3;
+  margin-top:12px;color:#294d58;
+}
+.pronunciation-tip::after,.pronunciation-examples::after {
+  content:''; position:absolute; bottom:0; right:0; width:15px; height:15px;
+  border-radius:4px 0 0; background:linear-gradient(135deg,var(--fold) 49%,transparent 51%);
+}
+.pronunciation-content .note-heading {display:flex;align-items:center;gap:5px;font-weight:750;font-size:13px;margin:0 0 4px}
+.pronunciation-tip .note-heading {color:#815108}
+.pronunciation-tip .note-heading svg {color:#9a5a04;fill:#ffe379}
+.pronunciation-content p,.pronunciation-content ul {list-style:none;padding:0;margin:0;min-width:0}
+.pronunciation-content .pronunciation-ipa {font-size:1.05em;line-height:1.15}
+.pronunciation-examples .note-heading {color:#145e62}
+.pronunciation-examples .note-heading svg {fill:#94d0ce;color:#277879}
+.pronunciation-example {min-width:0;padding-inline-start:var(--example-inset,1em)}
+.pronunciation-example + .pronunciation-example {border-top:1px solid #b2dbd9;padding-top:7px;margin-top:7px}
+/* Bring the language back to the note edge. Wrapped text and details stay indented. */
+.example-origin {
+  display:block;width:fit-content;max-width:calc(100% + var(--example-inset,1em));
+  margin-inline-start:calc(0px - var(--example-inset,1em));margin-bottom:4px;
+  border-radius:6px;border:1px solid #92bcbf;
+  padding:1px 6px;background:#ffffff70;color:#365967;font-size:.87em;line-height:1.5;
+}
+.example-origin strong {color:inherit;font-weight:500}
+.example-lexeme {display:inline-flex;max-width:100%;align-items:center;gap:4px;vertical-align:baseline;flex-wrap:wrap}
+.example-lexeme bdi {min-width:0}
+.pronunciation-example .example-lexeme .word-speaker {
+  display:inline-flex;align-items:center;justify-content:center;flex:none;cursor:pointer;
+  width:28px;height:28px;min-height:28px;border:0;border-radius:50%;padding:0;
+  color:#176467;background:#ffffffa8;touch-action:manipulation;
+}
+.pronunciation-example .example-lexeme .word-speaker:hover {background:white;color:#104b50}
+.pronunciation-example .example-lexeme .word-speaker[data-playing=true] {background:#176467;color:white}
+.word-speaker:focus-visible {outline:2px solid #176467;outline-offset:2px}
+.word-error {flex-basis:100%;font-size:.9em;color:#96391f}
+@media(pointer:coarse) {
+  .pronunciation-example .example-lexeme .word-speaker {width:34px;height:34px}
+}
+.example-word em {font-style:italic;font-weight:600;color:#152f40}
+.example-detail {color:#326265;font-size:.95em;margin-top:2px}
+.example-detail .pronunciation-ipa {color:#143b46}
+
+/* Give both sides the height of the taller face, including a quiz keyboard.
+   Longer notes use the page's normal scroll instead of a tiny nested viewport. */
+.card-space.has-notes {height:auto;min-width:0;flex-shrink:0}
+.notes-flip,.notes-flip>.preserve-3d,.notes-fold {min-height:390px}
+.notes-flip>.preserve-3d {display:grid;grid-template-columns:minmax(0,1fr);height:auto}
+.notes-flip .backface-hidden {position:relative;grid-area:1 / 1;min-width:0}
+.notes-flip .backface-hidden[aria-hidden="true"] {pointer-events:none}
+.notes-flip .study-face {padding:15px}
+.notes-flip .study-face>.notes-prompt {min-width:0;flex-shrink:0}
+.notes-flip .study-answer {margin-top:10px;gap:6px;flex-shrink:0}
+.notes-flip .card-ratings {margin-top:12px;flex-wrap:wrap}
+.notes-fold .folded-surface {flex:1 0 auto;height:auto;min-width:0}
+.notes-fold .folded-content {flex:1 0 auto;justify-content:center;min-width:0}
+.notes-fold .examples-face {padding:48px 15px 68px}
+.notes-fold .examples-face .card-ratings {margin:10px 0 0;flex:none}
+.notes-fold .examples-face .card-ratings button {padding:10px}
+.notes-fold .folded-tabs {height:56px;flex-shrink:0}
+.notes-fold .folded-step {top:13px;transform:none;padding:5px}
+.notes-fold .folded-step svg {width:20px;height:20px}
+.notes-fold .folded-quiz {padding:53px 15px 72px}
+.notes-fold .folded-quiz>div {min-width:0;max-width:100%}
+.notes-fold .folded-quiz form input {min-width:0}
+.notes-fold .folded-quiz form {gap:8px}
+.notes-fold .folded-quiz form>button {padding-block:12px}
+@media(max-width:380px) {
+  .pronunciation-content {font-size:13px}
+  .notes-flip .study-face,.notes-fold .examples-face {padding-inline:10px}
+  .pronunciation-tip,.pronunciation-examples {padding:10px 12px 12px}
+  .notes-fold .folded-surface:not(.examples-face) {padding-inline:15px}
+  .notes-fold .folded-quiz button[type=button]:not(.ipa-font) {font-size:8px}
+  .notes-flip .card-ratings {gap:6px}
+  .notes-flip .card-ratings button {min-width:0;flex:1;padding-inline:5px}
+}

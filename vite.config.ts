@@ -7,11 +7,14 @@ import packageInfo from './package.json';
 // Playback and Sound-prompt filters share the actual files present at build time.
 const bundledAudioFiles = readdirSync(new URL('./public/audio/', import.meta.url))
   .filter(name => name.toLowerCase().endsWith('.mp3')).sort();
+const bundledWordFiles = readdirSync(new URL('./public/audio/words/', import.meta.url))
+  .filter(name => name.toLowerCase().endsWith('.mp3')).sort();
 
 export default defineConfig({
   define: {
     __APP_VERSION__: JSON.stringify(packageInfo.version),
     __BUNDLED_AUDIO_FILES__: JSON.stringify(bundledAudioFiles),
+    __BUNDLED_WORD_FILES__: JSON.stringify(bundledWordFiles),
   },
   plugins: [
     react(),
@@ -42,7 +45,7 @@ export default defineConfig({
             options: {
               cacheName: 'ipa365-audio',
               expiration: {
-                maxEntries: 200,
+                maxEntries: bundledAudioFiles.length + bundledWordFiles.length,
                 maxAgeSeconds: 60 * 60 * 24 * 365,
               },
               cacheableResponse: { statuses: [0, 200] },

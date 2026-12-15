@@ -1,5 +1,6 @@
-import React, { useRef } from 'react';
-import { additionalToneCards } from '../data/toneData';
+import React from 'react';
+import { Delete } from 'lucide-react';
+import { additionalToneCards } from '../data/ipaData';
 
 export type KeyboardGroup = 'Consonants' | 'Vowels' | 'Diacritics';
 
@@ -33,19 +34,30 @@ interface IPAKeyboardProps {
   onGroupChange: (group: KeyboardGroup) => void;
 }
 
-export const IPAKeyboard: React.FC<IPAKeyboardProps> = ({ value, onChange, inputRef, group, onGroupChange }) => {
-  const fallbackRef = useRef<HTMLInputElement | null>(null);
+// Some phone keyboards ignore inputMode="none". Read-only still permits
+// selection and lets our keyboard update the controlled value on touch screens.
+export function symbolInputProps(symbol: boolean) {
+  if (!symbol) return {};
+  const touch = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
+  return {inputMode: 'none' as const, readOnly: !!touch, autoComplete: 'off', spellCheck: false};
+}
 
+export const IPAKeyboard: React.FC<IPAKeyboardProps> = ({ value, onChange, inputRef, group, onGroupChange }) => {
   const insert = (rawSymbol: string) => {
     const symbol = rawSymbol.replace(/^◌/, '');
-    const input = inputRef?.current ?? fallbackRef.current;
-    const start = input?.selectionStart ?? value.length;
+    const input = inputRef?.current;
+    let start = input?.selectionStart ?? value.length;
     const end = input?.selectionEnd ?? value.length;
+    if (!symbol && start === end) {
+      const prefix = value.slice(0,end);
+      const last = KEYBOARD_GROUPS[group].find(key => key.length > 1 && !key.startsWith('◌') && prefix.endsWith(key));
+      start = Math.max(0,start - (last?.length ?? 1));
+    }
     const nextValue = value.slice(0, start) + symbol + value.slice(end);
     onChange(nextValue);
 
     requestAnimationFrame(() => {
-      input?.focus();
+      if (!input?.readOnly) input?.focus({preventScroll: true});
       input?.setSelectionRange(start + symbol.length, start + symbol.length);
     });
   };
@@ -58,13 +70,17 @@ export const IPAKeyboard: React.FC<IPAKeyboardProps> = ({ value, onChange, input
             key={name}
             type="button"
             onClick={() => onGroupChange(name)}
-            className={`flex-1 rounded-lg px-1 py-1.5 text-[9px] font-black uppercase tracking-wider transition-colors ${
+            className={`flex-1 rounded-lg px-0.5 py-1.5 text-[9px] font-black uppercase transition-colors ${
               group === name ? 'bg-primary text-white' : 'bg-slate-50 text-slate-400 hover:text-slate-600'
             }`}
           >
             {name}
           </button>
         ))}
+        <button type="button" aria-label="Delete last symbol" disabled={!value}
+          className="px-1.5 rounded-lg text-slate-600 bg-slate-100 disabled:opacity-40" onClick={() => insert('')}>
+          <Delete size={16}/>
+        </button>
       </div>
       <div className="grid max-h-28 grid-cols-8 gap-1 overflow-y-auto pr-0.5 sm:max-h-32 sm:grid-cols-10">
         {KEYBOARD_GROUPS[group].map(symbol => (

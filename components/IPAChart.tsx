@@ -14,6 +14,8 @@ import { hasBundledAudio, playIPASound, stopIPASound } from '../services/audioSe
 import { positionChartCallout } from '../services/chartCallout';
 import { PronunciationContent, PronunciationLabel } from './PronunciationContent';
 import { DiacriticExample } from './DiacriticExample';
+import { level, levels, practiceIds } from '../services/studyProgress';
+import type { Progress } from '../services/studyProgress';
 import './IPAChart.css';
 
 type ChartTab = 'consonants' | 'vowels' | 'other' | 'diacritics';
@@ -74,7 +76,9 @@ function ChartScroller({ children, label, onScroll }: {
 }
 
 /** Standalone Chart page; its parent supplies navigation and the wider page shell. */
-export function IPAChart() {
+export function IPAChart({progress, mastery, toggleMastery, practise}: {
+  progress?: Progress; mastery?: boolean; toggleMastery?: () => void; practise?: () => void;
+}) {
   const prefix = useId();
   const calloutId = `${prefix}-callout`;
   const [tab, setTab] = useState<ChartTab>('consonants');
@@ -265,6 +269,7 @@ export function IPAChart() {
     const record = soundsById.get(id);
     if (!record) return null;
     const sound = displaySymbol ? { ...record, symbol: displaySymbol } : record;
+    const state = mastery && progress ? level(progress.history[id]) : undefined;
     const available = sound.category !== 'diacritic' && hasBundledAudio(id);
     return (
       <button
@@ -272,8 +277,10 @@ export function IPAChart() {
         type="button"
         className="ipa-chart__sound ipa-font"
         data-sound-id={id}
+        data-mastery={state}
+        data-mark={state && levels[state][0]}
         data-audio-available={available}
-        aria-label={`${sound.symbol}: ${sound.label}. ${available ? 'Play audio and show pronunciation cue.' : 'Show pronunciation cue. Audio not currently available.'}`}
+        aria-label={`${sound.symbol}: ${sound.label}. ${state ? levels[state][1]+'. ' : ''}${available ? 'Play audio and show pronunciation cue.' : 'Show pronunciation cue. Audio not currently available.'}`}
         aria-pressed={callout?.pinned && callout.sound.id === id || false}
         aria-haspopup="dialog"
         aria-expanded={callout?.pinned && callout.sound.id === id || false}
@@ -337,6 +344,16 @@ export function IPAChart() {
         <div className="ipa-chart__eyebrow">Explore the sounds</div>
         <h1 id={`${prefix}-heading`}>IPA Chart</h1>
         <p>Tap a symbol for its tip and available audio; tap it again to close. Hover or use keyboard focus to preview a tip. Diacritics show explanations only. Scroll or switch tabs to continue exploring.</p>
+        {progress && <div className="ipa-mastery">
+          <button type="button" aria-pressed={mastery} onClick={toggleMastery}>
+            {mastery ? 'Hide mastery' : 'Show mastery'}
+          </button>
+          {mastery && <>
+            {Object.entries(levels).map(([key,[icon,title]]) => <span key={key} data-mastery={key}>{icon} {title}</span>)}
+            {!progress.paused && practiceIds(progress).length > 0 &&
+              <button onClick={practise}>Practise tricky cards ({practiceIds(progress).length})</button>}
+          </>}
+        </div>}
       </header>
 
       <div className="ipa-chart__tabs" role="tablist" aria-label="IPA chart sections">
@@ -494,11 +511,14 @@ export function IPAChart() {
             {callout.pinned && <button ref={closeButton} type="button" className="ipa-chart-callout__close" aria-label="Close pronunciation tip" onClick={() => dismissCallout(true)}><X size={18} aria-hidden="true" /></button>}
           </div>
           <div ref={calloutBody} className="ipa-chart-callout__body">
-            <PronunciationContent card={callout.sound} />
+            {mastery && progress && <p className="mb-2 text-xs font-semibold">
+              {levels[level(progress.history[callout.sound.id])][1]} · Consecutive correct quiz answers {progress.history[callout.sound.id]?.correctRun ?? 0}
+            </p>}
+            <PronunciationContent card={callout.sound} wordAudio={callout.pinned} />
             {callout.pinned && callout.sound.category !== 'diacritic' && hasBundledAudio(callout.sound.id) && <button type="button" className="ipa-chart__replay" onClick={() => void playSound(callout.sound)}>
               <Volume2 size={17} aria-hidden="true" /> Replay sound
             </button>}
-            <p className="ipa-chart-callout__status" role={callout.pinned ? 'status' : undefined} aria-live={callout.pinned ? 'polite' : undefined}>{callout.sound.category === 'diacritic' || !hasBundledAudio(callout.sound.id) ? 'Audio not currently available.'
+            <p className="ipa-chart-callout__status" role={callout.pinned ? 'status' : undefined} aria-live={callout.pinned ? 'polite' : undefined}>{callout.sound.category === 'diacritic' ? 'No separate recording for this mark.' : !hasBundledAudio(callout.sound.id) ? 'Audio not currently available.'
               : callout.pinned && audioState === 'loading' ? 'Loading audio…'
                 : callout.pinned && audioState === 'error' ? 'Audio could not be played. Please try again.' : ''}</p>
           </div>
